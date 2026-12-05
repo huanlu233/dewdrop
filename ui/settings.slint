@@ -1,0 +1,129 @@
+import { ScrollView, ListView, AboutSlint, TextEdit } from "std-widgets.slint";
+import { Ink, Label, Micro, Hit } from "components.slint";
+import { Button } from "dialog-controls.slint";
+import { Box, SettingsForm } from "settings-form.slint";
+import { ModelList } from "model-list.slint";
+import { SettingsState as S } from "settings-state.slint";
+
+component NavItem inherits Rectangle {
+    in property <int> idx; in property <image> glyph; in property <string> name;
+    height: 44px; border-radius: 10px; border-width: hit.has-focus || S.tab == idx ? 1px : 0px;
+    border-color: #ccdef5; background: S.tab == idx ? #edf4ff : hit.hovered ? #edf0f5 : transparent;
+    Image { x: 14px; width: 19px; height: 19px; source: root.glyph; colorize: S.tab == root.idx ? #0058be : Ink.muted; }
+    Label { x: 46px; text: root.name; color: S.tab == root.idx ? #0058be : Ink.muted; font-weight: 600; }
+    hit := Hit { accessible-label: root.name; activate => { S.show-list(); S.tab = root.idx; } }
+}
+component Heading inherits VerticalLayout {
+    in property <string> heading; in property <string> sub;
+    height: 60px; spacing: 4px;
+    Label { text: root.heading; height: 32px; font-size: 22px; font-weight: 650; }
+    Label { text: root.sub; height: 22px; color: Ink.muted; font-size: 13px; }
+}
+component AboutPage inherits VerticalLayout {
+    spacing: 18px;
+    Heading { heading: "关于客户端"; sub: "版本信息、数据存储与开源致谢"; }
+    Box { height: 214px;
+        Image { y: 18px; width: 46px; height: 46px; source: @image-url("assets/mark.svg"); }
+        Label { y: 70px; height: 30px; text: "DewDrop"; font-size: 23px; font-weight: 650; horizontal-alignment: center; }
+        Label { y: 104px; height: 20px; text: "AI 角色扮演桌面客户端"; font-size: 13px; color: Ink.muted; horizontal-alignment: center; }
+        Label { y: 134px; height: 20px; text: "版本 " + S.version; font-size: 12px; color: #0058be; horizontal-alignment: center; }
+        Rectangle { x: 20px; y: 163px; width: parent.width - 40px; height: 1px; background: #e9edf3; }
+        Label { x: 20px; y: 169px; width: parent.width - 146px; height: 39px; text: S.update-status;
+            color: Ink.muted; font-size: 12px; wrap: word-wrap; }
+        Button { x: parent.width - 112px; y: 172px; width: 92px; height: 32px; has-icon: false;
+            label: S.update-busy ? "检查中…" : "检查更新"; available: !S.update-busy;
+            fill: #eff4ff; foreground: #0058be; activate => { S.check-update(); } }
+    }
+    Box { height: 84px; Label { x: 20px; y: 12px; height: 22px; text: "本地数据"; font-weight: 600; }
+        Label { x: 20px; y: 40px; width: parent.width - 40px; height: 34px; wrap: word-wrap;
+            text: "会话和设置保存在本机。发送消息时，对话上下文会发给当前选择的模型服务。"; font-size: 12px; color: Ink.muted; } }
+    Box { height: 80px; background: hit.hovered ? #f4f8ff : white; border-color: hit.has-focus ? #7199c9 : #dde3eb;
+        Image { x: 20px; width: 24px; height: 24px; source: @image-url("assets/resources.svg"); colorize: #0058be; }
+        Label { x: 58px; y: 16px; height: 23px; text: "感谢与开源协议"; font-size: 15px; font-weight: 600; }
+        Label { x: 58px; y: 43px; height: 18px; text: "Slint 与第三方依赖的许可证和声明"; font-size: 12px; color: Ink.muted; }
+        Image { x: parent.width - 36px; width: 18px; height: 18px; source: @image-url("assets/arrow.svg"); }
+        hit := Hit { accessible-label: "感谢与开源协议"; activate => { S.tab = 2; } }
+    }
+}
+component Credits inherits Rectangle {
+    background: white;
+    Button { x: 24px; y: 16px; width: 36px; height: 36px; hint: S.tab == 3 ? "返回协议列表" : "返回关于客户端";
+        glyph: @image-url("assets/back.svg"); fill: #eff4ff; activate => { S.tab -= 1; } }
+    if (S.tab == 2): VerticalLayout { x: 32px; y: 64px; width: parent.width - 64px; height: parent.height - 84px; spacing: 12px;
+        Heading { heading: "感谢与开源协议"; sub: "感谢为 DewDrop 提供支持的开源项目。"; }
+        Box { height: 114px; AboutSlint { width: 292px; height: 108px; }
+            Button { x: parent.width - 132px; width: 116px; height: 32px; label: "Slint 许可声明"; has-icon: false;
+                fill: #eff4ff; foreground: #0058be; activate => { S.read-license(-1); } }
+        }
+        Label { text: "其他第三方依赖"; height: 28px; font-size: 16px; font-weight: 600; }
+        ListView {
+            for dep[i] in S.licenses: Rectangle { height: 47px; background: row.hovered || row.has-focus ? #eff4ff : white;
+                Label { x: 12px; width: parent.width * 0.38; text: dep.name + "   " + dep.version; overflow: elide; font-size: 13px; font-weight: 550; }
+                Label { x: parent.width * 0.41; width: parent.width * 0.56 - 24px; text: dep.license; font-size: 12px; color: Ink.muted; overflow: elide; }
+                Image { x: parent.width - 28px; width: 15px; height: 15px; source: @image-url("assets/arrow.svg"); }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #edf0f5; }
+                row := Hit { accessible-label: dep.name + " 许可证"; activate => { S.read-license(i); } }
+            }
+        }
+    }
+    if (S.tab == 3): VerticalLayout { x: 32px; y: 68px; width: parent.width - 64px; height: parent.height - 92px; spacing: 14px;
+        Label { text: S.license-title; height: 36px; font-size: 21px; font-weight: 600; }
+        TextEdit { text: S.license-body; read-only: true; }
+    }
+}
+export component SettingsPage inherits FocusScope {
+    init => { root.focus(); }
+    capture-key-pressed(e) => {
+        if (e.text == Key.Escape) {
+            if (S.tab >= 2) { S.tab -= 1; } else if (S.editing || S.pending-delete != "") { S.show-list(); } else { S.cancel(); }
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle { background: #0f172a66; backdrop-blur: 5px; TouchArea {} }
+    panel := Rectangle {
+        width: min(1024px, root.width * 0.90); height: min(880px, root.height - 40px, max(620px, root.height * 0.84));
+        border-radius: 16px; background: white; drop-shadow-blur: 36px; drop-shadow-color: #0b1c3028; drop-shadow-offset-y: 12px;
+        Rectangle { border-radius: 16px; clip: true;
+            if (S.tab < 2): Rectangle {
+                nav := Rectangle { x: 0; width: min(256px, parent.width * 0.245); background: #f7f9fc;
+                    Micro { x: 24px; y: 24px; text: "PREFERENCES"; height: 16px; }
+                    Label { x: 24px; y: 47px; height: 32px; text: "系统设置"; font-size: 21px; font-weight: 650; }
+                    Label { x: 24px; y: 84px; height: 18px; text: "管理推理参数与客户端环境"; font-size: 12px; color: Ink.muted; }
+                    Rectangle { x: 16px; y: 121px; height: 1px; width: parent.width - 32px; background: #e1e6ee; }
+                    NavItem { x: 16px; y: 139px; width: parent.width - 32px; idx: 0; name: "配置 AI 模型"; glyph: @image-url("assets/settings.svg"); }
+                    NavItem { x: 16px; y: 189px; width: parent.width - 32px; idx: 1; name: "关于客户端"; glyph: @image-url("assets/info.svg"); }
+                }
+                Rectangle { x: nav.width; width: parent.width - self.x;
+                    if (S.editing): Button { x: 18px; y: 10px; width: 36px; height: 36px; hint: "返回模型列表";
+                        glyph: @image-url("assets/back.svg"); fill: #eff4ff; activate => { S.show-list(); } }
+                    Button { x: parent.width - 56px; y: 10px; width: 36px; height: 36px; glyph: @image-url("assets/close.svg"); hint: "关闭设置"; activate => { S.cancel(); } }
+                    Rectangle { y: 55px; height: 1px; background: #e9edf3; }
+                    if (S.tab == 0 && !S.editing): VerticalLayout {
+                        y: 56px; height: parent.height - 120px; padding: 24px; spacing: 14px;
+                        Heading { heading: "配置 AI 模型"; sub: "已保存的模型配置"; }
+                        ModelList { vertical-stretch: 1; }
+                    }
+                    if (S.tab == 0 && S.editing): ScrollView { y: 56px; height: parent.height - 120px; horizontal-scrollbar-policy: always-off;
+                        VerticalLayout { padding: 24px; spacing: 16px;
+                            Heading { heading: S.editing-key == "" ? "添加模型" : "编辑模型"; sub: "设置显示名称、服务端点与推理参数"; }
+                            SettingsForm {}
+                        }
+                    }
+                    if (S.tab == 1): ScrollView { y: 56px; height: parent.height - 56px; horizontal-scrollbar-policy: always-off;
+                        VerticalLayout { padding: 24px; AboutPage {} }
+                    }
+                    if (S.tab == 0): Rectangle { y: parent.height - 64px; height: 64px; background: #f8faff;
+                        Rectangle { y: 0; height: 1px; background: #e4e8ee; }
+                        if (!S.editing): Button { x: parent.width - 140px; width: 116px; height: 38px; label: "添加模型"; glyph: @image-url("assets/plus.svg");
+                            fill: #0058be; foreground: white; activate => { S.edit-profile(""); } }
+                        if (S.editing): Button { x: parent.width - 218px; width: 76px; height: 36px; has-icon: false; label: "取消"; outlined: true; activate => { S.show-list(); } }
+                        if (S.editing): Button { x: parent.width - 132px; width: 108px; height: 36px; label: "保存模型"; glyph: @image-url("assets/check.svg");
+                            fill: #0058be; foreground: white; activate => { S.save(); } }
+                    }
+                }
+            }
+            if (S.tab >= 2): Credits {}
+        }
+    }
+}

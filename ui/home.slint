@@ -1,0 +1,245 @@
+import { ListView, TextEdit } from "std-widgets.slint";
+import { Ink, Label, Micro, Hit, Action } from "components.slint";
+import { Workspace } from "workspace.slint";
+import { TitleBar } from "titlebar.slint";
+import { ChatPage, ChatRow } from "chat.slint";
+export struct ResponseInfo { model: string, effort: string, reasoned: bool }
+import { SettingsPage } from "settings.slint";
+import { SettingsState } from "settings-state.slint";
+export { SettingsState, Preferences, Dependency, ProfileRow } from "settings-state.slint";
+
+import { SessionWizard, SetupCard } from "session-wizard.slint";
+import { PickerItem } from "module-picker.slint";
+import { Button } from "dialog-controls.slint";
+import { HistoryMenu } from "history-menu.slint";
+import { HistoryPrompt } from "history-prompt.slint";
+
+export struct HistoryItem { id: string, title: string, selected: bool }
+export struct ResourceItem { title: string, detail: string }
+export component MainWindow inherits Window {
+    title: "DewDrop · 角色扮演工作空间";
+    icon: @image-url("assets/mark.svg");
+    in property <bool> custom-titlebar;
+    no-frame: root.custom-titlebar;
+    resize-border-width: root.custom-titlebar && !root.maximized && !root.full-screen ? 5px : 0px;
+    preferred-width: 1280px; preferred-height: 780px;
+    min-width: 860px; min-height: 590px;
+    background: #f8f9ff;
+    default-font-family: "Microsoft YaHei UI";
+    in-out property <int> page;
+    in property <[HistoryItem]> history;
+    in property <int> total;
+    in property <string> active-id;
+    in property <string> session-title;
+    in property <[ChatRow]> chat-rows;
+    in property <[string]> chat-models;
+    in property <[string]> effort-levels;
+    in property <int> effort-index;
+    callback pick-effort(int);
+    in property <int> chat-index: -1;
+    in property <bool> chat-busy;
+    in property <bool> chat-pending;
+    in property <string> chat-error;
+    in-out property <string> chat-draft;
+    callback quick-chat();
+    callback pick-chat-model(int);
+    callback send-chat(string, bool) -> bool;
+    callback regenerate-chat();
+    in property <float> context-limit;
+    in property <float> context-used;
+    in property <bool> context-estimate;
+    in property <string> live-text;
+    in property <string> live-thought;
+    in property <string> live-label;
+    callback chat-delta(string, string, string, string);
+    callback chat-finished(string, string, string, string, int, string, ResponseInfo);
+    callback measure-draft(string);
+    callback notify(string);
+    in-out property <string> query;
+    in property <bool> alphabetical;
+    in property <[ResourceItem]> resources;
+    in property <string> notice;
+    in-out property <string> new-title;
+    in property <SetupCard> world;
+    in property <SetupCard> character;
+    in property <SetupCard> addon;
+    callback begin-wizard();
+    callback reset-wizard();
+    in property <int> picker-kind: -1;
+    in property <[PickerItem]> picker-items;
+    in property <int> picker-count;
+    callback open-picker(int);
+    callback search-picker(string);
+    callback toggle-picker-card(string);
+    callback close-picker(bool);
+    callback filter(string);
+    callback toggle-sort();
+    in property <bool> multi;
+    in property <int> selected-count;
+    in property <bool> all-visible-selected;
+    callback toggle-multi();
+    callback toggle-selection(string);
+    callback toggle-visible();
+    callback request-rename(string);
+    callback request-delete(string); // Empty ID targets the current selection.
+    private property <int> history-menu;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    private property <string> context-id;
+    in property <int> history-prompt; // 1: rename, 2: delete
+    in-out property <string> prompt-title;
+    in property <string> prompt-description;
+    callback cancel-history();
+    callback confirm-history();
+    callback choose-file();
+    callback choose-resource(int);
+    callback read-resource(int);
+    in property <string> resource-title;
+    in property <string> resource-text;
+    callback select-session(string);
+    callback create-session(string);
+    property <length> side-width: 288px;
+    property <string> current-name: page == 1 ? "新建对话" : page == 2 || page == 5 ? "资源" : page == 3 ? "设置" : page == 4 ? "对话" : "起始页";
+
+    sidebar := Rectangle {
+        visible: root.page != 4;
+        x: 0; y: 0; width: root.side-width; height: root.height;
+        background: #eff4ffe6; backdrop-blur: 24px;
+        drop-shadow-color: #0000000a; drop-shadow-blur: 8px; drop-shadow-offset-y: 1px;
+        Label { x: 16px; y: 12px; height: 23px; text: "历史对话"; font-size: 15px; font-weight: 600; color: Ink.text; }
+        Label { x: 0; y: 16px; height: 16px; width: parent.width - 16px; horizontal-alignment: right; text: root.total + " 个会话"; color: Ink.muted; font-size: 12px; }
+        search := Rectangle {
+            x: 16px; y: 40px; width: parent.width - 68px; height: 32px;
+            border-radius: 8px; background: white; border-width: 1px; border-color: editor.has-focus ? #0058be : Ink.line;
+            Image { x: 10px; width: 15px; height: 15px; source: @image-url("assets/search.svg"); colorize: Ink.muted; }
+            if (root.query == ""): Label { x: 32px; text: "搜索对话..."; color: Ink.muted; font-size: 13px; }
+            editor := TextInput { x: 32px; width: parent.width - 40px; height: parent.height; text <=> root.query; color: Ink.text; font-size: 12px; vertical-alignment: center; single-line: true; accessible-label: "搜索历史对话"; edited => { root.filter(self.text); } }
+        }
+        Action { x: search.x + search.width + 4px; y: search.y; height: search.height; width: 32px; icon: @image-url("assets/settings.svg"); hint: "管理历史对话";
+            clicked => { root.menu-x = self.absolute-position.x + self.width - 166px; root.menu-y = self.absolute-position.y + self.height + 4px; root.history-menu = 1; }
+        }
+        if (root.multi): Rectangle { x: 16px; y: 78px; height: 32px; width: parent.width - 32px;
+            Label { x: 4px; text: "已选 " + root.selected-count + " 项"; font-size: 12px; color: Ink.muted; }
+            Button { x: parent.width - 122px; width: 72px; height: 30px; has-icon: false; fill: #eff4ff; foreground: #0058be;
+                label: root.all-visible-selected ? "取消全选" : "全选结果"; activate => { root.toggle-visible(); } }
+            Button { x: parent.width - 48px; width: 48px; height: 30px; has-icon: false; fill: #eff4ff; label: "退出"; activate => { root.toggle-multi(); } }
+        }
+        ListView { x: 16px; y: root.multi ? 116px : 80px; width: parent.width - 32px; height: parent.height - self.y - 74px;
+            for item in root.history: Rectangle { height: 56px; border-radius: 12px; background: (root.multi ? item.selected : root.active-id == item.id && root.page == 4) ? #d3e4fe : row.hovered || row.has-focus ? #dce9ff : transparent;
+                if (!root.multi): Image { x: 10px; width: 16px; height: 16px; source: @image-url("assets/file.svg"); }
+                if (root.multi): Rectangle { x: 9px; width: 18px; height: 18px; border-radius: 4px; border-width: 1px;
+                    border-color: item.selected ? #0058be : Ink.soft; background: item.selected ? #0058be : white;
+                    if (item.selected): Image { width: 14px; height: 14px; source: @image-url("assets/check.svg"); colorize: white; }
+                }
+                Label { x: 35px; width: parent.width - 43px; text: item.title; overflow: elide; }
+                row := Hit { accessible-label: root.multi ? (item.selected ? "已选：" : "未选：") + item.title : item.title;
+                    activate => { if (root.multi) { root.toggle-selection(item.id); } else { root.select-session(item.id); } }
+                    context(x, y) => { root.context-id = item.id; root.menu-x = x; root.menu-y = y; root.history-menu = 2; }
+                }
+            }
+        }
+        if (root.query != "" && root.history.length == 0): Label { x: 24px; y: root.multi ? 125px : 89px; height: 20px; color: Ink.soft; text: "没有匹配的对话"; font-size: 12px; }
+        if (!root.multi): Action { x: 16px; y: parent.height - 54px; width: parent.width - 32px; height: 38px; dark: true; title: "打开对话"; icon: @image-url("assets/folder.svg"); clicked => { root.choose-file(); } }
+        if (root.multi): Button { x: 16px; y: parent.height - 54px; width: parent.width - 32px; height: 38px; has-icon: false;
+            available: root.selected-count > 0; fill: root.selected-count > 0 ? #ffdad6 : #e6e9f0; foreground: root.selected-count > 0 ? #93000a : Ink.soft;
+            label: "删除所选对话"; activate => { root.request-delete(""); } }
+    }
+    main := Rectangle {
+        x: root.page == 4 ? 0px : root.side-width; y: 0; width: root.width - self.x; height: root.height;
+        if (root.page == 0 || root.page == 1 || root.page == 3): Workspace {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            open(i) => { if (i == 1) { root.begin-wizard(); } else if (i == 3) { SettingsState.open(); } else { root.page = i; } }
+        }
+        if (root.page == 4): ChatPage {
+            titlebar-icon: root.custom-titlebar && !root.full-screen;
+            session-id: root.active-id;
+            title: root.session-title; rows: root.chat-rows; models: root.chat-models; model-index: root.chat-index;
+            busy: root.chat-busy; pending: root.chat-pending; error-text: root.chat-error;
+            draft <=> root.chat-draft;
+            home => { root.page = 0; } settings => { SettingsState.open(); }
+            choose(i) => { root.pick-chat-model(i); }
+            levels: root.effort-levels; effort-index: root.effort-index;
+            limit: root.context-limit; used: root.context-used; estimate: root.context-estimate;
+            live-text: root.live-text; live-thought: root.live-thought; live-label: root.live-label;
+            measure(s) => { root.measure-draft(s); }
+            set-effort(i) => { root.pick-effort(i); }
+            send(text, retry) => { return root.send-chat(text, retry); }
+            regenerate => { root.regenerate-chat(); }
+            notify(text) => { root.notify(text); }
+        }
+        if (root.page == 2 || root.page == 5): Rectangle {
+            x: 30px; y: root.custom-titlebar ? 44px : 32px; width: parent.width - 60px; height: parent.height - self.y - 60px;
+            VerticalLayout { spacing: 14px;
+                HorizontalLayout { Action { width: 100px; height: 34px; title: root.page == 5 ? "资源" : "起始页"; icon: @image-url("assets/back.svg"); clicked => { root.page = root.page == 5 ? 2 : 0; } } Rectangle {} }
+                Micro { text: "DEWDROP   /   WORKSPACE"; height: 16px; }
+                Label { text: root.page == 5 ? root.resource-title : root.current-name; height: 46px; font-size: 29px; font-weight: 650; overflow: elide; }
+                if (root.page == 2): VerticalLayout { spacing: 12px;
+                    Label { text: "按类型导入本地文件；新建会话时可从资源库选择。"; color: Ink.muted; height: 24px; }
+                    HorizontalLayout { alignment: start; spacing: 8px; height: 38px;
+                        Action { title: "导入世界书"; icon: @image-url("assets/folder.svg"); width: 126px; clicked => { root.choose-resource(0); } }
+                        Action { title: "导入角色卡"; icon: @image-url("assets/folder.svg"); width: 126px; clicked => { root.choose-resource(1); } }
+                        Action { title: "导入补充卡"; icon: @image-url("assets/folder.svg"); width: 126px; clicked => { root.choose-resource(2); } }
+                    }
+                    if (root.resources.length == 0): Label { text: "资源库为空。"; color: Ink.soft; height: 32px; }
+                    if (root.resources.length > 0): ListView { height: max(120px, main.height - 340px);
+                        for item[idx] in root.resources: Rectangle { height: 52px; border-radius: 8px;
+                            background: resource-hit.hovered || resource-hit.has-focus ? #eef0f3 : transparent;
+                            Label { x: 10px; y: 5px; height: 22px; width: parent.width - 20px; text: item.title; overflow: elide; }
+                            Label { x: 10px; y: 27px; height: 18px; width: parent.width - 20px; text: item.detail; overflow: elide; color: Ink.muted; font-size: 11px; }
+                            resource-hit := Hit { accessible-label: item.title + "，" + item.detail; activate => { root.read-resource(idx); } }
+                        }
+                    }
+                }
+                if (root.page == 5): TextEdit { text: root.resource-text; read-only: true; height: max(150px, main.height - 360px); }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+        if (root.custom-titlebar && !root.full-screen): TitleBar {
+            x: root.page == 4 ? 72px : 0px; y: root.page == 4 ? 8px : 0px; width: parent.width - self.x; is-maximized: root.maximized;
+            minimize => { root.minimized = true; }
+            toggle-maximized => { root.maximized = !root.maximized; }
+            request-close => { root.close(); }
+        }
+    }
+    if (root.page == 3): SettingsPage {}
+    if (root.page == 1): SessionWizard {
+        x: 0; y: 0; width: root.width; height: root.height;
+        title <=> root.new-title; world: root.world; character: root.character; addon: root.addon;
+        picker-kind: root.picker-kind; picker-items: root.picker-items; picker-count: root.picker-count;
+        open-picker(kind) => { root.open-picker(kind); }
+        search-picker(query) => { root.search-picker(query); }
+        toggle-picker-card(key) => { root.toggle-picker-card(key); }
+        close-picker(apply) => { root.close-picker(apply); }
+        import-card(kind) => { root.choose-resource(kind); }
+        reset => { root.reset-wizard(); }
+        cancel => { root.page = 0; }
+        start => { root.create-session(root.new-title); }
+    }
+    if (root.history-menu != 0): HistoryMenu {
+        x: 0; y: 0; width: root.width; height: root.height;
+        anchor-x: root.menu-x; anchor-y: root.menu-y; single: root.history-menu == 2;
+        multi: root.multi; alphabetical: root.alphabetical;
+        dismiss => { root.history-menu = 0; }
+        choose(option) => {
+            if (root.history-menu == 2) {
+                if (option == 0) { root.request-rename(root.context-id); }
+                else { root.request-delete(root.context-id); }
+            } else if (option == 0) { root.toggle-multi(); }
+            else if ((option == 2) != root.alphabetical) { root.toggle-sort(); }
+            root.history-menu = 0;
+        }
+    }
+    if (root.history-prompt != 0): HistoryPrompt {
+        rename: root.history-prompt == 1; name <=> root.prompt-title;
+        description: root.prompt-description;
+        cancel => { root.cancel-history(); } confirm => { root.confirm-history(); }
+    }
+    if (root.notice != ""): Rectangle {
+        width: min(root.width - 40px, 440px, message.preferred-width + 32px);
+        height: max(40px, message.preferred-height + 20px);
+        x: root.width - self.width - 20px; y: root.height - self.height - 20px;
+        background: white; border-radius: 10px; border-width: 1px; border-color: Ink.line;
+        drop-shadow-color: #0b1c3020; drop-shadow-blur: 12px; drop-shadow-offset-y: 3px;
+        message := Label { x: 16px; width: parent.width - 32px; text: root.notice; font-size: 13px; wrap: word-wrap; }
+    }
+}

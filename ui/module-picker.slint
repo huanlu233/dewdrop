@@ -1,0 +1,82 @@
+import { ListView } from "std-widgets.slint";
+import { Hit, Ink, Label } from "components.slint";
+import { Button, Chip } from "dialog-controls.slint";
+
+export struct PickerItem { key: string, title: string, selected: bool }
+
+export component ModulePicker inherits FocusScope {
+    in property <string> category;
+    in property <[PickerItem]> items;
+    in property <int> count;
+    in property <bool> multiple;
+    callback search(string);
+    callback toggle(string);
+    callback import-card();
+    callback apply();
+    callback dismiss();
+    init => { search.focus(); }
+    capture-key-pressed(e) => {
+        if (e.text == Key.Escape) { root.dismiss(); return accept; }
+        if (e.text == Key.Tab && !e.modifiers.shift && confirm.focused) { close.take-focus(); return accept; }
+        if ((e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) && close.focused) { confirm.take-focus(); return accept; }
+        return reject;
+    }
+    Rectangle { background: #0f172a59; backdrop-blur: 3px; TouchArea {} }
+    panel := Rectangle {
+        width: min(672px, parent.width - 48px);
+        height: min(598px, (parent.height - 48px) * 0.92);
+        border-radius: 24px; background: white;
+        drop-shadow-color: #0b1c3038; drop-shadow-blur: 60px; drop-shadow-offset-y: 24px;
+        Rectangle { border-radius: 24px; clip: true;
+            header := Rectangle {
+                x: 0; y: 0; height: 76px; background: #f7f9ff;
+                Rectangle { x: 24px; width: 40px; height: 40px; border-radius: 12px; background: #d8e2ff;
+                    Image { source: @image-url("assets/library-check.svg"); width: 22px; height: 22px; colorize: #0058be; }
+                }
+                heading := Label { x: 74px; y: 16px; height: 26px; text: "选择" + root.category; font-size: 18px; font-weight: 600; }
+                Chip { x: heading.x + heading.preferred-width + 8px; y: 19px; label: "已选 " + root.count + " 项"; ink: Ink.text; background: #eef0f3; }
+                Label { x: 74px; y: 42px; height: 18px; text: root.multiple ? "可选择多项，确认后用于当前会话" : "可选择一项，确认后用于当前会话"; font-size: 13px; color: Ink.muted; }
+                close := Button { x: parent.width - 60px; width: 36px; height: 36px; outlined: true; glyph: @image-url("assets/close.svg"); hint: "关闭选择页"; activate => { root.dismiss(); } }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #e0e4eb; }
+            }
+            search-bar := Rectangle { x: 0; y: header.height; height: 64px; background: #f8f9ff;
+                Rectangle { x: 24px; width: parent.width - 48px; height: 40px; border-radius: 12px; border-width: 1px;
+                    background: white; border-color: search.has-focus ? #7199c9 : #d1d6e0;
+                    Image { x: 12px; width: 18px; height: 18px; source: @image-url("assets/search.svg"); colorize: Ink.muted; }
+                    if (search.text == ""): Label { x: 36px; text: "搜索" + root.category + "..."; font-size: 13px; color: Ink.soft; }
+                    search := TextInput { x: 36px; width: parent.width - 48px; height: parent.height; single-line: true;
+                        accessible-label: "搜索" + root.category; font-size: 13px; color: Ink.text; vertical-alignment: center;
+                        edited => { root.search(self.text); } }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #e6e8ee; }
+            }
+            ListView { x: 24px; y: search-bar.y + search-bar.height + 8px; width: parent.width - 48px; height: footer.y - self.y - 8px;
+                for item in root.items: Rectangle {
+                    height: 50px; border-radius: 8px;
+                    background: item.selected ? #e9ecf0 : choose.hovered || choose.has-focus ? #f3f4f6 : white;
+                    Rectangle { x: 10px; width: 18px; height: 18px; border-radius: root.multiple ? 4px : 9px;
+                        border-width: 1px; border-color: item.selected ? Ink.text : Ink.soft;
+                        background: item.selected ? Ink.text : white;
+                        if (item.selected): Image { width: 14px; height: 14px; source: @image-url("assets/check.svg"); colorize: white; }
+                    }
+                    Label { x: 42px; y: 6px; height: 21px; width: parent.width - 54px; text: item.title; overflow: elide; }
+                    Label { x: 42px; y: 26px; height: 17px; width: parent.width - 54px; text: item.key; overflow: elide; font-size: 11px; color: Ink.muted; }
+                    choose := Hit { accessible-label: (item.selected ? "已选：" : "未选：") + item.title;
+                        activate => { root.toggle(item.key); } }
+                }
+            }
+            if (root.items.length == 0): Label { x: 24px; y: search-bar.y + search-bar.height + 24px; width: parent.width - 48px;
+                horizontal-alignment: center; text: search.text == "" ? "还没有" + root.category + "，可以先导入文件。" : "没有匹配的" + root.category;
+                font-size: 13px; color: Ink.muted; }
+            footer := Rectangle { x: 0; y: parent.height - self.height; height: 72px; background: #f9faff;
+                Rectangle { y: 0; height: 1px; background: #e0e4eb; }
+                Button { x: 24px; width: 130px; height: 38px; outlined: true; glyph: @image-url("assets/folder.svg");
+                    label: "导入" + root.category; activate => { root.import-card(); } }
+                Button { x: parent.width - 242px; width: 66px; height: 38px; outlined: true; has-icon: false; label: "取消"; size: 15; activate => { root.dismiss(); } }
+                confirm := Button { x: parent.width - 168px; width: 144px; height: 38px; fill: Ink.text; foreground: white;
+                    glyph: @image-url("assets/done-all.svg"); label: "确认（" + root.count + " 项）"; size: 15; activate => { root.apply(); } }
+            }
+        }
+        Rectangle { border-radius: 24px; border-width: 1px; border-color: #c2c6d680; }
+    }
+}

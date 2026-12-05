@@ -1,0 +1,53 @@
+import { Label, Ink, Hit } from "components.slint";
+
+component Option inherits Rectangle {
+    in property <string> label;
+    in property <bool> current;
+    in property <bool> destructive;
+    out property <bool> focused: item.has-focus;
+    public function take-focus() { item.focus(); }
+    callback choose();
+    height: 36px; border-radius: 6px;
+    background: item.hovered || item.has-focus ? #eff4ff : transparent;
+    Label { x: 12px; text: root.label; color: root.destructive ? #ba1a1a : Ink.text; font-size: 13px; }
+    if (root.current): Image { x: parent.width - 28px; width: 16px; height: 16px; source: @image-url("assets/check.svg"); colorize: #0058be; }
+    item := Hit { accessible-label: root.label; activate => { root.choose(); } }
+}
+
+export component HistoryMenu inherits FocusScope {
+    in property <bool> single;
+    in property <bool> multi;
+    in property <bool> alphabetical;
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    callback dismiss();
+    callback choose(int); // primary, secondary, or the name sort option
+    init => { first.take-focus(); }
+    capture-key-pressed(e) => {
+        if (e.text == Key.Escape) { root.dismiss(); return accept; }
+        if (e.text == Key.DownArrow || (e.text == Key.Tab && !e.modifiers.shift)) {
+            if (first.focused) { second.take-focus(); } else if (second.focused && !root.single) { third.take-focus(); } else { first.take-focus(); }
+            return accept;
+        }
+        if (e.text == Key.UpArrow || e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) {
+            if (first.focused && !root.single) { third.take-focus(); } else if (second.focused) { first.take-focus(); } else { second.take-focus(); }
+            return accept;
+        }
+        return reject;
+    }
+    TouchArea { clicked => { root.dismiss(); } }
+    Rectangle {
+        width: 166px; height: root.single ? 84px : 148px;
+        x: max(4px, min(root.anchor-x, root.width - self.width - 4px));
+        y: max(4px, min(root.anchor-y, root.height - self.height - 4px));
+        border-radius: 12px; background: white; border-width: 1px; border-color: Ink.line;
+        drop-shadow-color: #0b1c3024; drop-shadow-blur: 16px; drop-shadow-offset-y: 4px;
+        TouchArea {}
+        first := Option { x: 6px; y: 6px; width: parent.width - 12px; label: root.single ? "重命名" : root.multi ? "退出多选" : "选择多个目标"; choose => { root.choose(0); } }
+        if (!root.single): Rectangle { x: 8px; y: 46px; height: 1px; width: parent.width - 16px; background: Ink.line; }
+        if (!root.single): Label { x: 18px; y: 50px; height: 20px; text: "排列方式"; font-size: 11px; color: Ink.muted; }
+        second := Option { x: 6px; y: root.single ? 42px : 70px; width: parent.width - 12px; destructive: root.single;
+            label: root.single ? "删除" : "最近更新优先"; current: !root.single && !root.alphabetical; choose => { root.choose(1); } }
+        third := Option { visible: !root.single; x: 6px; y: 106px; width: parent.width - 12px; label: "按名称排列"; current: root.alphabetical; choose => { root.choose(2); } }
+    }
+}

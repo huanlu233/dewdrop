@@ -1,0 +1,89 @@
+export global Ink {
+    out property <color> text: #0b1c30;
+    out property <color> muted: #424754;
+    out property <color> soft: #727785;
+    out property <color> line: #daddE5;
+}
+
+export component Label inherits Text {
+    color: Ink.text;
+    font-size: 14px;
+    vertical-alignment: center;
+}
+export component Micro inherits Label {
+    font-family: "Segoe UI";
+    color: Ink.muted;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.4px;
+}
+export component Hit inherits FocusScope {
+    callback activate();
+    callback context(length, length);
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    accessible-role: button;
+    accessible-action-default => { root.activate(); }
+    key-pressed(e) => {
+        if (e.modifiers.shift && e.text == Key.F10) { root.context(root.absolute-position.x + 18px, root.absolute-position.y + root.height / 2); return accept; }
+        if (e.text == "\n" || e.text == " ") { root.activate(); return accept; }
+        return reject;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        clicked => { root.focus(); root.activate(); }
+    }
+}
+export component Action inherits Rectangle {
+    in property <string> title;
+    in property <image> icon;
+    in property <bool> dark; in property <string> hint;
+    callback clicked();
+    border-radius: root.dark ? 12px : 8px;
+    border-width: 1px;
+    border-color: hit.has-focus ? #0058be : root.dark ? #0058be : Ink.line;
+    background: root.dark ? (hit.pressed ? #004395 : hit.hovered ? #2170e4 : #0058be) : (hit.hovered ? #eff4ff : #ffffff);
+    HorizontalLayout {
+        alignment: center; spacing: 8px;
+        Image { width: 17px; source: root.icon; colorize: root.dark ? white : Ink.muted; }
+        if (root.title != ""): Label { text: root.title; font-size: root.dark ? 15px : 14px; font-weight: 500; color: root.dark ? white : Ink.text; }
+    }
+    hit := Hit { accessible-label: root.hint == "" ? root.title : root.hint; activate => { root.clicked(); } }
+}
+export component EntryCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <image> icon;
+    in property <color> tint;
+    in property <color> icon-color;
+    callback clicked();
+    property <length> pad: self.width < 235px ? 12px : 24px;
+    border-radius: 16px;
+    background: hit.pressed ? #e5eeff : hit.hovered ? #eff4ff : white;
+    border-width: hit.has-focus ? 1px : 0px;
+    border-color: #adc6ff;
+    drop-shadow-color: #0b1c300b;
+    drop-shadow-blur: 2px;
+    drop-shadow-offset-y: 1px;
+    animate background { duration: 140ms; }
+    tile := Rectangle {
+        x: root.pad; width: root.width < 235px ? 40px : 56px; height: self.width;
+        border-radius: root.width < 235px ? 12px : 16px; background: root.tint;
+        Image { width: 28px; height: 28px; source: root.icon; colorize: root.icon-color; }
+    }
+    property <length> text-x: tile.x + tile.width + (root.width < 235px ? 8px : 16px);
+    Label { x: root.text-x; y: 27px; height: 26px; width: max(1px, root.width - root.text-x - root.pad - 20px);
+        text: root.title; font-size: 18px; font-weight: 600; }
+    Image { x: parent.width - root.pad - 20px; y: 30px; width: 20px; height: 20px;
+        source: @image-url("assets/arrow.svg"); colorize: hit.hovered ? #0058be : Ink.soft; }
+    Label { x: root.text-x; y: 55px; height: 18px; width: max(1px, root.width - root.text-x - root.pad);
+        text: root.description; font-size: 13px; color: Ink.muted; overflow: elide; }
+    hit := Hit { accessible-label: root.title; activate => { root.clicked(); } }
+}
+
+

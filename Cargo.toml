@@ -1,0 +1,31 @@
+[package]
+name = "dewdrop"
+version = "0.1.0"
+edition = "2024"
+build = "build.rs"
+
+[dependencies]
+base64 = "0.23"
+png = "0.18"
+rand = "0.9"
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "compat-1-2"] }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+url = "2"
+semver = "1"
+
+[target.'cfg(windows)'.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["unstable-winit-030"] }
+
+[build-dependencies]
+ico = "0.6"
+resvg = { version = "0.49", default-features = false }
+winresource = { version = "0.1.34", default-features = false }
+slint-build = "=1.19.1"
+serde_json = "1"
+
+[profile.dev]
+debug = 0
+

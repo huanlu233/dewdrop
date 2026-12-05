@@ -1,0 +1,36 @@
+import { ListView } from "std-widgets.slint";
+import { Ink, Label, Hit } from "components.slint";
+import { Button } from "dialog-controls.slint";
+import { SettingsState as S } from "settings-state.slint";
+
+export component ModelList inherits Rectangle {
+    if (S.profiles.length == 0): VerticalLayout {
+        height: 104px; spacing: 5px; alignment: center;
+        HorizontalLayout { height: 40px; alignment: center;
+            Rectangle { width: 40px; height: 40px; background: #f1f4f8; border-radius: 10px;
+                Image { width: 21px; height: 21px; source: @image-url("assets/module.svg"); colorize: Ink.muted; } }
+        }
+        Label { height: 26px; text: "还没有配置模型"; font-size: 16px; font-weight: 600; horizontal-alignment: center; }
+        Label { height: 22px; text: "点击下方的「添加模型」开始配置。"; font-size: 13px; color: Ink.muted; horizontal-alignment: center; }
+    }
+    if (S.profiles.length > 0): ListView {
+        for profile in S.profiles: Rectangle {
+            property <bool> confirming: S.pending-delete == profile.key;
+            height: 52px;
+            Rectangle { y: 2px; height: parent.height - 4px; border-radius: 10px;
+                background: row.hovered || row.has-focus ? #f4f7fb : white;
+                Label { x: 12px; width: row.width - 20px; text: profile.name;
+                    font-weight: 600; font-size: 15px; overflow: elide; }
+                row := Hit { x: 0; width: parent.width - (confirming ? 158px : 56px); enabled: !confirming;
+                    accessible-label: "编辑 " + profile.name; activate => { S.edit-profile(profile.key); } }
+                if (!confirming): Button { x: parent.width - 46px; width: 36px; height: 36px; glyph: @image-url("assets/trash.svg");
+                    hint: "删除 " + profile.name; foreground: Ink.muted; activate => { S.pending-delete = profile.key; } }
+                if (confirming): Button { x: parent.width - 156px; width: 62px; height: 34px; has-icon: false; label: "取消";
+                    outlined: true; activate => { S.pending-delete = ""; } }
+                if (confirming): Button { x: parent.width - 86px; width: 80px; height: 34px; has-icon: false; label: "确认删除";
+                    foreground: #963a32; fill: #fff0ee; activate => { S.delete-profile(profile.key); } }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: #e9edf2; }
+        }
+    }
+}

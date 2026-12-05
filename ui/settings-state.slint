@@ -1,0 +1,47 @@
+export struct Preferences {
+    provider: int, endpoint: string, selected-models: [string], temperature: float,
+    top-p: float, context: string, max-tokens: string,
+}
+export struct Dependency { name: string, version: string, license: string }
+export struct ProfileRow { key: string, name: string }
+export global SettingsState {
+    in-out property <[ProfileRow]> profiles;
+    in-out property <bool> editing;
+    in-out property <string> editing-key;
+    in-out property <string> profile-name;
+    in-out property <string> pending-delete;
+    in-out property <Preferences> draft;
+    in-out property <string> secret;
+    in-out property <string> version;
+    in-out property <[Dependency]> licenses;
+    in-out property <string> license-body;
+    in-out property <string> license-title;
+    in-out property <[string]> models;
+    in-out property <string> manual-model;
+    callback select-model(string, bool);
+    pure callback contains-model([string], string) -> bool;
+    in-out property <bool> busy;
+    in-out property <bool> picking;
+    in-out property <string> connection-status;
+    in-out property <string> list-status;
+    in-out property <bool> update-busy;
+    in-out property <string> update-status: "尚未检查更新";
+    in-out property <int> request-id;
+    in-out property <int> tab;
+    callback open();
+    callback cancel();
+    callback save();
+    callback edit-profile(string);
+    callback delete-profile(string);
+    callback check-update();
+    callback probe(bool);
+    callback read-license(int);
+    public function invalidate() {
+        self.request-id += 1; self.busy = false; self.models = [];
+        self.connection-status = ""; self.list-status = "";
+    }
+    public function show-list() {
+        self.invalidate(); self.editing = false; self.secret = ""; self.profile-name = "";
+        self.editing-key = ""; self.pending-delete = ""; self.manual-model = ""; self.tab = 0;
+    }
+}

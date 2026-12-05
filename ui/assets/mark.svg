@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Dewdrop</title>
+  <desc>A pale blue drop of dew hanging from the curled tip of a sage leaf.</desc>
+  <rect x="2" y="2" width="124" height="124" rx="30" fill="#F8F5E9"/>
+  <path fill="#ABBFA4" d="
+    M19 33 C30 34 41 23 55 25 C69 27 77 39 78 54
+    C69 43 57 36 42 35 C53 39 64 45 70 52 C49 56 31 50 19 33Z"/>
+  <g transform="translate(76 49) scale(.85) translate(-76 -49)">
+    <path fill="#79B5CA" d="
+      M76 49 C78 49 79 52 80 55 C84 68 98 75 98 88
+      C98 100 89 109 76 109 C63 109 53 100 53 88
+      C53 76 64 68 70 60 C73 56 75 52 76 49Z"/>
+    <path fill="#F8F5E9" d="
+      M89 84 C93 90 89 99 81 101 C78 102 76 101 76 99
+      C76 97 78 96 80 95 C85 93 88 89 89 84Z"/>
+  </g>
+</svg>

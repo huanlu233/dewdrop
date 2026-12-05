@@ -1,0 +1,127 @@
+import { ScrollView } from "std-widgets.slint";
+import { Ink, Label } from "components.slint";
+
+import { Button, Chip } from "dialog-controls.slint";
+import { ModulePicker, PickerItem } from "module-picker.slint";
+
+export struct SetupCard { name: string, detail: string }
+
+component ModuleCard inherits Rectangle {
+    in property <int> kind;
+    in property <SetupCard> data;
+    in property <string> heading;
+    in property <string> subtitle;
+    in property <string> choose-label;
+    in property <image> glyph;
+    in property <image> choose-icon;
+    callback choose();
+    property <bool> bound: kind == 1 && data.name != "";
+    property <length> pad: self.width < 260px ? 16px : 24px;
+    border-radius: 16px; background: white; border-width: bound ? 2px : 1px;
+    border-color: bound ? #99bae5 : #dce0e9;
+    drop-shadow-color: #0b1c3009; drop-shadow-offset-y: 1px; drop-shadow-blur: 3px;
+    tile := Rectangle { x: root.pad; y: root.pad; width: 48px; height: 48px; border-radius: 12px;
+        background: root.kind == 1 ? #d8e2ff : root.kind == 0 ? #dce9ff : #d0e1fb;
+        Image { width: 24px; height: 24px; source: root.glyph; colorize: root.kind == 0 ? #6b38d4 : root.kind == 1 ? #0058be : Ink.text; }
+    }
+    if (root.bound): Chip { x: parent.width - self.width - 16px; y: -10px; label: "已绑定主角色"; background: #0058be; ink: white; }
+    Label { x: root.pad; y: tile.y + 56px; height: 22px; text: root.heading; font-size: 15px; font-weight: 600; }
+    Label { x: root.pad; y: tile.y + 80px; height: 18px; text: root.subtitle; font-size: 13px; color: Ink.muted; }
+    summary := Rectangle { x: root.pad; y: tile.y + 113px; width: parent.width - 2 * root.pad;
+        height: root.kind == 2 ? 36px : 58px; border-radius: 12px;
+        background: root.kind == 1 ? #f7f9ff : #f5f8ff;
+        border-width: root.kind == 2 ? 0px : 1px; border-color: root.kind == 1 ? #d8e2ff : #e0e3eb;
+        body := Rectangle { x: 12px; width: parent.width - 24px;
+            Label { x: 0; y: root.kind == 2 || root.data.detail == "" ? 0px : 8px; width: parent.width - (root.kind == 2 && root.data.name != "" ? 40px : 0px);
+                height: root.kind == 2 || root.data.detail == "" ? parent.height : 19px; text: root.data.name != "" ? root.data.name : "尚未添加";
+                font-size: 12px; font-weight: 600; overflow: elide; }
+            if (root.kind != 2): Label { x: 0; y: 29px; width: parent.width; height: 18px; text: root.data.detail; font-size: 12px; color: Ink.muted; overflow: elide; }
+            if (root.kind == 2 && root.data.name != ""): Label { x: parent.width - 40px; width: 40px; height: parent.height; horizontal-alignment: right; text: root.data.detail; color: #0058be; font-size: 11px; }
+        }
+    }
+    public function focus-add() { add.take-focus(); }
+    add := Button { x: root.pad; y: parent.height - 36px - root.pad; width: parent.width - 2 * root.pad; height: 36px;
+        fill: #eff4ff; glyph: root.choose-icon; label: root.choose-label; activate => { root.choose(); } }
+}
+
+export component SessionWizard inherits FocusScope {
+    in-out property <string> title;
+    in property <SetupCard> world;
+    in property <SetupCard> character;
+    in property <SetupCard> addon;
+    in property <int> picker-kind: -1;
+    in property <[PickerItem]> picker-items;
+    in property <int> picker-count;
+    callback open-picker(int);
+    callback search-picker(string);
+    callback toggle-picker-card(string);
+    callback close-picker(bool);
+    callback import-card(int);
+    callback cancel(); callback reset(); callback start();
+    function dismiss-picker(apply: bool) {
+        if (root.picker-kind == 0) { world-card.focus-add(); }
+        else if (root.picker-kind == 1) { character-card.focus-add(); }
+        else { addon-card.focus-add(); }
+        root.close-picker(apply);
+    }
+    init => { title-input.focus(); }
+    capture-key-pressed(e) => {
+        if (root.picker-kind >= 0) { return reject; }
+        if (e.text == Key.Escape) { root.cancel(); return accept; }
+        if (e.text == Key.Tab && !e.modifiers.shift && start-button.focused) { close.take-focus(); return accept; }
+        if ((e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) && close.focused) { start-button.take-focus(); return accept; }
+        return reject;
+    }
+    Rectangle { background: #0f172a66; backdrop-blur: 4px; TouchArea {} }
+    panel := Rectangle {
+        width: min(1024px, root.width - 48px); height: min(root.height - 48px, root.height * 0.82);
+        border-radius: 24px; background: white; border-width: 1px; border-color: #dce0e9;
+        drop-shadow-color: #0b1c302e; drop-shadow-blur: 50px; drop-shadow-offset-y: 20px;
+        Rectangle { border-radius: 24px; clip: true;
+            head := Rectangle { x: 0; y: 0; width: parent.width; height: 107px; background: #f8faff;
+                Rectangle { x: 32px; y: 24px; width: 36px; height: 36px; border-radius: 12px; background: #d8e2ff;
+                    Image { width: 20px; height: 20px; source: @image-url("assets/plus.svg"); colorize: #0058be; } }
+                Label { x: 76px; y: 24px; height: 36px; text: "新建会话"; font-weight: 600; font-size: 18px; }
+                Label { x: 32px; y: 64px; height: 19px; text: "配置本次沉浸式旅程的核心世界观、角色卡与附加模块"; color: Ink.muted; font-size: 13px; }
+                close := Button { x: parent.width - 72px; y: 32px; width: 40px; height: 40px; outlined: true; glyph: @image-url("assets/close.svg"); hint: "关闭弹窗"; activate => { root.cancel(); } }
+                Rectangle { y: parent.height - 1px; height: 1px; background: #e0e4eb; }
+            }
+            scroll := ScrollView { x: 0; y: head.height; width: parent.width; height: parent.height - head.height - foot.height;
+                horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
+                content-height: max(self.visible-height, 32px + 122px + 24px + 273px + 32px);
+                content := Rectangle { x: 32px; y: 32px; width: scroll.visible-width - 64px; height: scroll.content-height - 64px;
+                    naming := Rectangle { y: 0; height: 122px; border-radius: 16px; background: #f9faff; border-width: 1px; border-color: #dce0e9;
+                        Image { x: 24px; y: 24px; width: 16px; height: 16px; source: @image-url("assets/new.svg"); colorize: #0058be; }
+                        Label { x: 46px; y: 23px; height: 18px; text: "会话标题 / 旅程命名"; color: Ink.muted; font-size: 12px; font-weight: 600; }
+                        Rectangle { x: 24px; y: 49px; width: parent.width - 48px; height: 48px; border-radius: 12px; border-width: 1px;
+                            border-color: title-input.has-focus ? #7199c9 : #cdd2de; background: white;
+                            if (root.title == ""): Label { x: 16px; text: "给本次旅程起一个名字..."; font-size: 15px; color: Ink.soft; }
+                            title-input := TextInput { x: 16px; width: parent.width - 32px; height: parent.height; text <=> root.title;
+                                single-line: true; vertical-alignment: center; font-size: 15px; color: Ink.text; accessible-label: "会话标题"; }
+                        }
+                    }
+                    HorizontalLayout { x: 0; y: 146px; width: parent.width; height: parent.height - self.y; spacing: 16px;
+                        world-card := ModuleCard { kind: 0; data: root.world; heading: "1. 选择世界书"; subtitle: "讲述世界的规则"; glyph: @image-url("assets/resources.svg"); choose-icon: @image-url("assets/swap.svg"); choose-label: "添加世界书"; choose => { root.open-picker(0); } }
+                        character-card := ModuleCard { kind: 1; data: root.character; heading: "2. 选择角色卡"; subtitle: "为世界降下一个主角吧"; glyph: @image-url("assets/person.svg"); choose-icon: @image-url("assets/folder.svg"); choose-label: "添加角色卡"; choose => { root.open-picker(1); } }
+                        addon-card := ModuleCard { kind: 2; data: root.addon; heading: "3. 补充卡"; subtitle: "或许你应该有一点个性化"; glyph: @image-url("assets/module.svg"); choose-icon: @image-url("assets/plus.svg"); choose-label: "添加补充卡"; choose => { root.open-picker(2); } }
+                    }
+                }
+            }
+            foot := Rectangle { x: 0; y: parent.height - self.height; width: parent.width; height: 76px; background: #fafbff;
+                Rectangle { y: 0; height: 1px; background: #e0e4eb; }
+                Button { x: 24px; width: 108px; height: 40px; fill: #fafbff; foreground: Ink.muted; glyph: @image-url("assets/reset.svg"); label: "重置所有项"; activate => { root.reset(); title-input.focus(); } }
+                Button { x: parent.width - 269px; width: 80px; height: 42px; has-icon: false; label: "取消"; outlined: true; size: 15; activate => { root.cancel(); } }
+                start-button := Button { x: parent.width - 181px; width: 149px; height: 42px; fill: #0058be; foreground: white; glyph: @image-url("assets/play.svg"); label: "开始会话"; size: 15; activate => { root.start(); } }
+            }
+            if (root.picker-kind >= 0): ModulePicker {
+                category: root.picker-kind == 0 ? "世界书" : root.picker-kind == 1 ? "角色卡" : "补充卡";
+                items: root.picker-items; count: root.picker-count; multiple: root.picker-kind == 2;
+                search(query) => { root.search-picker(query); }
+                toggle(key) => { root.toggle-picker-card(key); }
+                import-card => { root.import-card(root.picker-kind); }
+                apply => { root.dismiss-picker(true); }
+                dismiss => { root.dismiss-picker(false); }
+            }
+        }
+    }
+}

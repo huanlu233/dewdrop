@@ -1,0 +1,33 @@
+import { Hit, Ink, Label } from "components.slint";
+
+export component Button inherits Rectangle {
+    in property <string> label;
+    in property <string> hint: label;
+    in property <image> glyph;
+    in property <bool> has-icon: true;
+    in property <color> fill: white;
+    in property <color> hover-fill: fill.darker(0.05);
+    in property <color> pressed-fill: fill.darker(0.12);
+    in property <color> foreground: Ink.text;
+    in property <bool> outlined;
+    in property <bool> available: true;
+    in property <int> size: 13;
+    out property <bool> focused: hit.has-focus;
+    public function take-focus() { hit.focus(); }
+    callback activate();
+    border-radius: 12px; background: hit.pressed ? pressed-fill : hit.hovered ? hover-fill : fill;
+    border-width: hit.has-focus || outlined ? 1px : 0px;
+    border-color: hit.has-focus ? #0058be : #d8dce6;
+    HorizontalLayout { alignment: center; spacing: 5px;
+        if (root.has-icon): Image { width: 17px; source: root.glyph; colorize: root.foreground; }
+        if (root.label != ""): Label { text: root.label; color: root.foreground; font-size: root.size * 1px; font-weight: 550; }
+    }
+    hit := Hit { enabled: root.available; accessible-label: root.hint; activate => { if (root.available) { root.activate(); } } }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> label;
+    in property <color> ink: Ink.muted;
+    border-radius: 6px; height: 20px; width: txt.preferred-width + 16px;
+    txt := Label { text: root.label; font-size: 11px; font-weight: 550; color: root.ink; horizontal-alignment: center; }
+}

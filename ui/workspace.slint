@@ -1,0 +1,28 @@
+import { Ink, Label, EntryCard } from "components.slint";
+
+export component Workspace inherits Rectangle {
+    callback open(int);
+    // The reference centers both the hero and the action row as a single group.
+    sheet := Rectangle {
+        width: min(1024px, parent.width - 48px);
+        height: 234px + 32px + 104px;
+        hero := Rectangle {
+            y: 0; width: min(576px, parent.width); height: 234px;
+            border-radius: 24px; background: #ffffffb3; backdrop-blur: 24px;
+            drop-shadow-color: #0b1c300f; drop-shadow-offset-y: 8px; drop-shadow-blur: 32px;
+            Image { width: parent.width; height: parent.height; source: @image-url("assets/hero-wash.svg"); image-fit: fill; }
+            Image { y: 33px; width: 80px; height: 80px; source: @image-url("assets/mark.svg"); }
+            Label { x: 0; y: 127px; width: parent.width; height: 44px; horizontal-alignment: center;
+                font-family: "Segoe UI"; font-size: 36px; font-weight: 600; letter-spacing: -0.2px; text: "DewDrop"; }
+            Rectangle { y: 177px; width: 64px; height: 24px; border-radius: 9px; background: #eff4ff;
+                Label { text: "版本0.1"; color: Ink.muted; font-size: 12px; font-weight: 500; horizontal-alignment: center; }
+            }
+        }
+        HorizontalLayout { y: 266px; width: parent.width; height: 104px; spacing: 24px;
+            EntryCard { title: "新建"; description: "开启对话 · 导入角色与世界书"; icon: @image-url("assets/new.svg"); tint: #d8e2ff; icon-color: #0058be; clicked => { root.open(1); } }
+            EntryCard { title: "资源"; description: "角色酒架 · 世界书词条与插件"; icon: @image-url("assets/resources.svg"); tint: #d0e1fb; icon-color: #0b1c30; clicked => { root.open(2); } }
+            EntryCard { title: "设置"; description: "生成参数 · 端点连接与主题"; icon: @image-url("assets/settings.svg"); tint: #e9ddff; icon-color: #6b38d4; clicked => { root.open(3); } }
+        }
+    }
+}
+

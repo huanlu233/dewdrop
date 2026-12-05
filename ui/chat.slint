@@ -1,0 +1,269 @@
+import { ListView, ComboBox, ScrollView } from "std-widgets.slint";
+import { Button } from "dialog-controls.slint";
+import { Label, Ink, Hit } from "components.slint";
+
+export struct ChatRow { speaker: string, body: string, thought: string, player: bool, imported: bool }
+
+component SmallButton inherits Button {
+    height: 32px; border-radius: 8px; size: 11;
+    fill: #eff4ff; foreground: #0058be;
+}
+
+component PlayerAction inherits SmallButton {
+    height: 28px; fill: transparent; foreground: Ink.muted;
+    hover-fill: #d4e1f3; pressed-fill: #b5cae5;
+}
+
+component Turn inherits Rectangle {
+    in property <bool> player;
+    in property <bool> imported;
+    in property <bool> editable;
+    in property <bool> regenerable;
+    in property <string> message;
+    in property <string> thought;
+    in property <bool> streaming;
+    private property <bool> expanded;
+    private property <length> extra: root.thought == "" ? 0px : 32px + (root.expanded ? notes.preferred-height + 10px : 0px);
+    in property <string> speaker;
+    in property <string> initials;
+    callback edit();
+    callback toggle-notes();
+    callback regenerate();
+    callback notify(string);
+    height: max(root.player ? 146px : 158px, 116px + body.preferred-height) + root.extra;
+    Rectangle {
+        x: root.player ? parent.width - self.width : 0px;
+        width: parent.width * (root.player ? 0.80 : 0.82);
+        HorizontalLayout {
+            x: 4px; y: 0; height: 28px; width: parent.width - 8px; spacing: 8px;
+            alignment: root.player ? end : start;
+            if (root.player): Label { text: "Traveler"; font-size: 15px; font-weight: 550; }
+            Rectangle { width: 28px; height: 28px; border-radius: 8px; background: root.player ? #2170e4 : #e5eeff;
+                Label { text: root.player ? "TR" : root.initials; horizontal-alignment: center;
+                    color: root.player ? white : #0058be; font-size: 12px; font-weight: 600; }
+            }
+            if (root.imported): Label { text: root.speaker; max-width: parent.width - 36px; overflow: elide; font-size: 15px; font-weight: 550; }
+        }
+        Rectangle {
+            y: 32px; height: root.height - self.y;
+            background: root.player ? #e8effb : white; border-radius: 16px;
+            drop-shadow-color: #0b1c3010; drop-shadow-blur: 3px; drop-shadow-offset-y: 1px;
+            if (root.thought != ""): Rectangle { x: 20px; y: 14px; width: 86px; height: 26px; border-radius: 5px;
+                background: toggle.hovered ? #f3f4f6 : transparent;
+                border-width: toggle.has-focus ? 1px : 0px; border-color: Ink.soft;
+                Path { x: 4px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12; stroke: Ink.muted; stroke-width: 1.4px;
+                    MoveTo { x: root.expanded ? 2 : 4; y: root.expanded ? 4 : 2; }
+                    LineTo { x: root.expanded ? 6 : 8; y: root.expanded ? 8 : 6; }
+                    LineTo { x: root.expanded ? 10 : 4; y: root.expanded ? 4 : 10; } }
+                Label { x: 21px; text: "思考过程"; color: Ink.muted; font-size: 12px; font-weight: 400; }
+                toggle := Hit { accessible-label: root.expanded ? "收起思考过程" : "展开思考过程";
+                    activate => { root.toggle-notes(); root.expanded = !root.expanded; } } }
+            notes := Text { x: 24px; y: 48px; width: parent.width - 48px; visible: root.expanded && root.thought != "";
+                text: self.visible ? root.thought : ""; font-size: 13px; font-italic: true; color: Ink.muted; wrap: word-wrap; }
+            body := TextInput { x: 24px; y: 24px + root.extra; width: parent.width - 48px; height: parent.height - 84px - root.extra;
+                text: root.message; read-only: true; wrap: word-wrap; single-line: false; color: Ink.text; font-size: 16px; vertical-alignment: center; }
+            if (!root.player && !root.imported): Label { x: 24px; y: parent.height - 56px; height: 32px;
+                width: max(0px, parent.width - (root.streaming ? 48px : 184px)); text: root.speaker;
+                color: Ink.soft; font-size: 11px; font-weight: 400; overflow: elide; }
+            if (!root.player && !root.streaming): HorizontalLayout { x: parent.width - self.width - 24px; y: parent.height - 56px; height: 32px; width: 122px; spacing: 4px;
+                SmallButton { width: 32px; glyph: @image-url("assets/copy.svg"); foreground: Ink.muted; hint: "复制消息";
+                    activate => { body.select-all(); body.copy(); body.clear-selection(); root.notify("已复制消息"); } }
+                SmallButton { glyph: @image-url("assets/reset.svg"); label: "重新生成"; available: root.regenerable; foreground: self.available ? #0058be : Ink.soft; activate => { root.regenerate(); } }
+            }
+            if (root.player): HorizontalLayout { x: parent.width - self.width - 24px; y: parent.height - 52px; width: 124px; height: 28px; spacing: 4px;
+                PlayerAction { glyph: @image-url("assets/new.svg"); label: "修改";
+                    available: root.editable; foreground: self.available ? Ink.muted : Ink.soft;
+                    activate => { root.edit(); } }
+                PlayerAction { glyph: @image-url("assets/branch.svg"); label: "分支"; available: false; foreground: Ink.soft; hint: "分支尚未开放"; }
+            }
+        }
+    }
+}
+
+export component ChatPage inherits Rectangle {
+    in property <bool> titlebar-icon;
+    in property <string> title;
+    in property <string> session-id;
+    in property <[ChatRow]> rows;
+    in property <[string]> models;
+    in property <int> model-index;
+    in property <[string]> levels;
+    in property <int> effort-index;
+    in property <float> limit;
+    in property <float> used;
+    in property <bool> estimate;
+    in property <string> live-label;
+    in property <string> live-text;
+    in property <string> live-thought;
+    callback measure(string);
+    private property <float> fraction: root.limit > 0 ? clamp(root.used/root.limit,0,1) : 0;
+    pure function count-label(n: float) -> string {
+        if (n >= 1000000) { return round(n / 10000) / 100 + "M"; }
+        if (n >= 1000) { return round(n / 100) / 10 + "k"; }
+        return "" + round(n);
+    }
+    callback set-effort(int);
+    in property <bool> busy;
+    in property <bool> pending;
+    in property <string> error-text;
+    in-out property <string> draft;
+    callback home(); callback settings(); callback choose(int);
+    callback send(string, bool) -> bool;
+    callback regenerate();
+    callback notify(string);
+    private property <bool> menu;
+    private property <bool> picking;
+    private property <bool> narration;
+    private property <length> previous-height;
+    private property <bool> hold-position;
+    changed draft => { root.measure(root.narration && root.draft != "" ? "【旁白指令】" + root.draft : root.draft); }
+    changed narration => { root.measure(root.narration && root.draft != "" ? "【旁白指令】" + root.draft : root.draft); }
+    changed session-id => { root.menu = false; root.picking = false; root.narration = false;
+        root.hold-position = false; root.previous-height = 0px;
+        stream.content-y = min(0px, stream.visible-height - stream.content-height); }
+    changed busy => { if (root.busy) { root.picking = false; } }
+    background: #f8f9ff;
+
+    function submit() {
+        if (root.busy || editor.text == "") { return; }
+        if (root.send(root.narration ? "【旁白指令】" + editor.text : editor.text, false)) {
+            editor.text = ""; root.narration = false; editor.focus();
+        }
+    }
+    stream := ScrollView {
+        x: 0; y: 56px; width: root.width; height: deck.y - self.y - 8px;
+        horizontal-scrollbar-policy: always-off; content-width: self.visible-width;
+        content-height: entries.preferred-height;
+        changed content-height => {
+            if (!root.hold-position && root.previous-height + self.content-y <= self.visible-height + 32px) {
+                self.content-y = min(0px, self.visible-height - self.content-height);
+            }
+            root.previous-height = self.content-height; root.hold-position = false;
+        }
+        entries := VerticalLayout {
+            x: 0; y: 0; width: stream.visible-width; padding: 24px; spacing: 24px;
+            for row[idx] in root.rows: Turn {
+                player: row.player; imported: row.imported; speaker: row.speaker; initials: "AI"; message: row.body; thought: row.thought;
+                editable: root.pending && !root.busy && idx == root.rows.length - 1;
+                regenerable: !root.busy && !root.pending && idx == root.rows.length - 1 && idx > 0 && root.model-index >= 0;
+                edit => { editor.text = row.body; editor.focus(); editor.select-all(); }
+                toggle-notes => { root.hold-position = true; }
+                regenerate => { root.regenerate(); }
+                notify(text) => { root.notify(text); }
+            }
+            if (root.busy): Turn { speaker: root.live-label; initials: "AI"; streaming: true;
+                message: root.live-text; thought: root.live-thought; toggle-notes => { root.hold-position = true; } notify(text) => { root.notify(text); } }
+        }
+    }
+    if (root.rows.length == 0): Label { y: 80px; height: 28px; horizontal-alignment: center; color: Ink.soft;
+        text: root.model-index < 0 ? "点击发送旁的「选择模型」，即可选择或配置模型。" : "发送第一条消息，开始对话。"; }
+    Rectangle { y: 0; height: 56px; background: white;
+        drop-shadow-color: #0b1c3012; drop-shadow-blur: 3px; drop-shadow-offset-y: 1px;
+        Button { x: 24px; y: 8px; width: 40px; height: 40px; glyph: @image-url("assets/resources.svg");
+            hint: "会话菜单"; fill: #eff4ff; foreground: #0058be; activate => { root.menu = !root.menu; } }
+        Label { x: root.titlebar-icon ? 116px : 80px; width: parent.width - self.x - 160px; text: root.title; font-size: 18px; font-weight: 600; overflow: elide; }
+    }
+    deck := FocusScope {
+        x: 24px; width: parent.width - 48px; height: field.height + 56px; y: parent.height - self.height - 16px;
+        capture-key-pressed(e) => {
+            if (editor.has-focus && e.text == "\n" && !e.modifiers.shift) { root.submit(); return accept; }
+            if (editor.has-focus && e.text == Key.Escape) { root.narration = false; editor.text = ""; return accept; }
+            return reject;
+        }
+        Rectangle { background: #ffffffF2; backdrop-blur: 12px; border-radius: 16px;
+            border-width: root.pending ? 1px : 0px; border-color: #adc6ff;
+            drop-shadow-color: #0b1c3020; drop-shadow-blur: 16px; drop-shadow-offset-y: 4px; }
+        field := Rectangle { x: 16px; y: 8px; width: parent.width - 32px; height: clamp(editor.preferred-height + 12px, 52px, 140px); clip: true;
+            if (editor.text == ""): Label { x: 0; y: 6px; height: 22px; color: Ink.soft;
+                text: root.narration ? "输入旁白指令..." : "输入您的对话或动作叙述... (Shift + Enter 换行)"; }
+            editor := TextInput { text <=> root.draft; width: parent.width; y: 6px; height: parent.height - 12px;
+                font-size: 14px; color: Ink.text; wrap: word-wrap; single-line: false; accessible-label: "对话输入框"; }
+        }
+        SmallButton { x: 12px; y: parent.height - 42px; width: 84px; label: "旁白指令"; glyph: @image-url("assets/new.svg");
+            fill: root.narration ? #d3e4fe : #eff4ff; foreground: Ink.muted;
+            activate => { root.narration = !root.narration; editor.focus(); } }
+        Label { x: 106px; y: parent.height - 46px; width: meter.x - self.x - (root.pending && !root.busy ? 106px : 8px); height: 40px;
+            horizontal-alignment: right; wrap: word-wrap; color: root.error-text == "" ? Ink.soft : #93372a; font-size: 11px;
+            text: root.busy ? (root.live-text != "" ? "正在接收回复…" : root.live-thought != "" ? "正在思考…" : "正在等待模型回复…") : root.error-text != "" ? root.error-text
+                : root.pending ? "上一条消息尚未收到回复" : ""; }
+        if (root.pending && !root.busy): SmallButton { x: meter.x - 100px; y: parent.height - 42px; width: 92px;
+            label: "重试上条"; glyph: @image-url("assets/reset.svg"); available: root.model-index >= 0; activate => { root.send("", true); } }
+        meter := Rectangle { x: select-model.x - 26px; y: send.y; width: 26px; height: send.height;
+            property <angle> used-angle: min(root.fraction, 0.9999)*360deg;
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; border-color: #d8dce2; border-width: 2px; }
+            if (root.fraction > 0): Path { width: 14px; height: 14px; viewbox-width: 14; viewbox-height: 14;
+                stroke: #788391; stroke-width: 2px;
+                MoveTo { x: 7; y: 1; } ArcTo { radius-x: 6; radius-y: 6; x: 7 + 6*sin(meter.used-angle); y: 7 - 6*cos(meter.used-angle); large-arc: root.fraction > 0.5; sweep: true; } }
+            meter-hit := Hit { accessible-label: "背景信息窗口"; activate => { self.focus(); } }
+        }
+        select-model := Rectangle { x: send.x - self.width - 8px; y: send.y; height: send.height; width: 166px;
+            border-radius: 12px; background: model-hit.hovered || root.picking ? #e5eaf0 : #f2f4f7;
+            border-width: model-hit.has-focus ? 1px : 0px; border-color: Ink.soft;
+            Label { x: 10px; width: parent.width - 20px - strength.width; font-size: 12px; overflow: elide;
+                text: root.model-index >= 0 ? root.models[root.model-index] : "选择模型"; }
+            strength := Label { x: parent.width - self.width - 8px; width: self.preferred-width; font-size: 12px; color: Ink.soft;
+                text: root.effort-index > 0 ? root.levels[root.effort-index] : ""; }
+            model-hit := Hit { enabled: !root.busy; accessible-label: "选择聊天模型"; activate => { root.menu = false; root.picking = true; } }
+        }
+        if ((meter-hit.hovered || meter-hit.has-focus) && !root.picking): Rectangle {
+            x: meter.x + meter.width / 2 - self.width / 2; y: meter.y - self.height - 3px; width: 205px; height: 76px;
+            border-radius: 13px; background: #1b1d20; drop-shadow-blur: 10px; drop-shadow-color: #00000022;
+            Label { y: 6px; height: 20px; width: parent.width; horizontal-alignment: center; color: #c6c8ca; font-size: 12px; text: "背景信息窗口："; }
+            Label { y: 26px; height: 20px; width: parent.width; horizontal-alignment: center; color: white; font-size: 12px; font-weight: 600;
+                text: root.limit > 0 ? round(root.fraction * 100) + "% 已用（剩余 " + (100 - round(root.fraction * 100)) + "%）" : "尚未选择模型"; }
+            Label { y: 47px; height: 20px; width: parent.width; horizontal-alignment: center; color: white; font-size: 12px;
+                text: root.limit > 0 ? (root.estimate ? "约用 " : "已用 ") + root.count-label(root.used) + " 标记，共 " + root.count-label(root.limit) : "选择模型后可查看用量"; }
+        }
+        send := Rectangle { x: parent.width - self.width - 12px; y: parent.height - 44px; width: 84px; height: 36px;
+            border-radius: 12px; background: send-hit.hovered ? #2170e4 : #0058be;
+            HorizontalLayout { alignment: center; spacing: 5px;
+                Label { text: root.pending && !root.busy ? "替换" : "发送"; color: white; font-size: 15px; }
+                Image { width: 17px; source: @image-url("assets/send-up.svg"); colorize: white; }
+            }
+            send-hit := Hit { enabled: !root.busy && editor.text != ""; accessible-label: root.pending ? "替换并发送" : "发送"; activate => { root.submit(); } }
+        }
+    }
+    if (root.menu): Rectangle {
+        TouchArea { clicked => { root.menu = false; } }
+        Rectangle { x: 24px; y: 52px; width: 140px; height: 86px; background: white; border-radius: 12px;
+            border-width: 1px; border-color: Ink.line; drop-shadow-blur: 10px; drop-shadow-color: #0b1c3020;
+            Button { x: 6px; y: 6px; height: 34px; width: 124px; label: "模型设置"; glyph: @image-url("assets/settings.svg");
+                activate => { root.menu = false; root.settings(); } }
+            Button { x: 6px; y: 46px; height: 34px; width: 124px; label: "返回起始页"; glyph: @image-url("assets/back.svg");
+                activate => { root.menu = false; root.home(); } }
+        }
+    }
+    if (root.picking): FocusScope {
+        init => { self.focus(); }
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) { root.picking = false; model-hit.focus(); return accept; }
+            return reject;
+        }
+        TouchArea { clicked => { root.picking = false; model-hit.focus(); } }
+        Rectangle { x: parent.width - self.width - 36px; y: deck.y + deck.height - 52px - self.height;
+            width: 300px; height: 58px + choices.height + (root.model-index >= 0 ? 50px : 0px);
+            border-radius: 14px; background: white; border-width: 1px; border-color: Ink.line;
+            drop-shadow-blur: 14px; drop-shadow-color: #0b1c3020; drop-shadow-offset-y: 3px;
+            TouchArea {}
+            Label { x: 14px; y: 8px; height: 32px; text: "选择模型"; font-size: 14px; font-weight: 600; }
+            Button { x: parent.width - 90px; y: 8px; width: 80px; height: 30px; label: "模型设置"; glyph: @image-url("assets/settings.svg"); size: 11;
+                activate => { root.picking = false; root.settings(); } }
+            choices := ListView { x: 8px; y: 43px; width: parent.width - 16px; height: max(1, min(5, root.models.length)) * 34px;
+                horizontal-scrollbar-policy: always-off;
+                for name[i] in root.models: Rectangle { height: 34px; border-radius: 8px;
+                    background: i == root.model-index ? #e8effb : item.hovered || item.has-focus ? #f2f4f7 : white;
+                    Label { x: 8px; width: parent.width - 42px; text: name; overflow: elide; font-size: 13px; }
+                    if (i == root.model-index): Image { x: parent.width - 24px; width: 16px; height: 16px; source: @image-url("assets/check.svg"); }
+                    item := Hit { accessible-label: name; activate => { root.choose(i); root.picking = false; model-hit.focus(); } }
+                }
+            }
+            if (root.models.length == 0): Label { x: 16px; y: choices.y; height: 34px; text: "还没有模型，请先到模型设置中添加。"; font-size: 12px; color: Ink.muted; }
+            if (root.model-index >= 0): Rectangle { x: 12px; y: choices.y + choices.height + 8px; width: parent.width - 24px; height: 42px;
+                Label { x: 4px; text: "思考强度"; font-size: 13px; }
+                if (root.levels.length > 1): ComboBox { x: parent.width - 144px; width: 144px; height: 32px; model: root.levels;
+                    current-index: root.effort-index; accessible-label: "思考强度"; selected(_) => { root.set-effort(self.current-index); } }
+                if (root.levels.length <= 1): Label { x: 86px; width: parent.width - 90px; horizontal-alignment: right; text: "模型默认 · 不可调"; color: Ink.soft; font-size: 12px; }
+            }
+        }
+    }
+}

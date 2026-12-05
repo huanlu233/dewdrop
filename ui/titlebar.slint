@@ -1,0 +1,38 @@
+import { Hit, Ink } from "components.slint";
+
+component CaptionButton inherits Rectangle {
+    in property <string> name;
+    in property <image> glyph;
+    in property <bool> destructive;
+    callback activate();
+    width: 42px; height: 28px;
+    border-radius: 7px;
+    background: hit.pressed ? (destructive ? #f6c9c7 : #d3e4fe)
+        : hit.hovered ? (destructive ? #ffdad6 : #e5eeff) : transparent;
+    border-width: hit.has-focus ? 1px : 0px;
+    border-color: #adc6ff;
+    Image { width: 16px; height: 16px; source: root.glyph;
+        colorize: root.destructive && hit.hovered ? #93000a : Ink.muted; }
+    hit := Hit { accessible-label: root.name; activate => { root.activate(); } }
+}
+
+// Kept inside the existing blank top margin so the home layout doesn't move.
+export component TitleBar inherits Rectangle {
+    in property <bool> is-maximized;
+    callback minimize();
+    callback toggle-maximized();
+    callback request-close();
+    height: 38px;
+    Image { x: 12px; y: 8px; width: 22px; height: 22px; source: @image-url("assets/mark.svg"); }
+    WindowMoveArea {
+        x: 0; y: 0; width: buttons.x; height: parent.height;
+        TouchArea { x: 0; y: 0; width: parent.width; height: parent.height; double-clicked => { root.toggle-maximized(); } }
+    }
+    buttons := HorizontalLayout {
+        x: parent.width - self.width - 6px; y: 5px; height: 28px; width: 130px; spacing: 2px;
+        CaptionButton { name: "最小化"; glyph: @image-url("assets/minimize.svg"); activate => { root.minimize(); } }
+        CaptionButton { name: root.is-maximized ? "还原窗口" : "最大化"; glyph: root.is-maximized ? @image-url("assets/restore.svg") : @image-url("assets/maximize.svg"); activate => { root.toggle-maximized(); } }
+        CaptionButton { name: "关闭窗口"; glyph: @image-url("assets/close.svg"); destructive: true; activate => { root.request-close(); } }
+    }
+}
+
