@@ -64,7 +64,7 @@ export component SettingsForm inherits VerticalLayout {
         reveal := Button { property <bool> show; x: parent.width - 188px; y: 249px; width: 56px; height: 36px; outlined: true; has-icon: false; label: self.show ? "隐藏" : "显示"; activate => { self.show = !self.show; } }
         Button { x: parent.width - 124px; y: 249px; width: 104px; height: 36px; fill: #eff4ff; foreground: #0058be; has-icon: false;
             available: !S.busy; label: S.busy && !S.picking ? "测试中…" : "测试连接"; activate => { S.probe(false); } }
-        Label { x: 20px; y: 290px; height: 18px; text: "密钥仅在本次运行期间保留。"; color: Ink.soft; font-size: 11px; }
+        Label { x: 20px; y: 290px; height: 18px; text: "保存模型后，API 密钥会加密保存在本机。"; color: Ink.soft; font-size: 11px; }
         if (S.connection-status != ""): Label { x: 20px; y: 310px; width: parent.width - 40px; height: 34px;
             text: S.connection-status; wrap: word-wrap; color: Ink.muted; font-size: 12px; }
     }

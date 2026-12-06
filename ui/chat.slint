@@ -104,11 +104,16 @@ export component ChatPage inherits Rectangle {
     }
     callback set-effort(int);
     in property <bool> busy;
+    in property <bool> stopped;
+    private property <bool> can-resume: !root.busy && root.stopped && root.draft == "";
+    private property <bool> show-retry: root.pending && !root.busy && !root.stopped;
     in property <bool> pending;
     in property <string> error-text;
     in-out property <string> draft;
     callback home(); callback settings(); callback choose(int);
     callback send(string, bool) -> bool;
+    callback stop();
+    callback continue-reply();
     callback regenerate();
     callback notify(string);
     private property <bool> menu;
@@ -182,11 +187,11 @@ export component ChatPage inherits Rectangle {
         SmallButton { x: 12px; y: parent.height - 42px; width: 84px; label: "旁白指令"; glyph: @image-url("assets/new.svg");
             fill: root.narration ? #d3e4fe : #eff4ff; foreground: Ink.muted;
             activate => { root.narration = !root.narration; editor.focus(); } }
-        Label { x: 106px; y: parent.height - 46px; width: meter.x - self.x - (root.pending && !root.busy ? 106px : 8px); height: 40px;
+        Label { x: 106px; y: parent.height - 46px; width: meter.x - self.x - (root.show-retry ? 106px : 8px); height: 40px;
             horizontal-alignment: right; wrap: word-wrap; color: root.error-text == "" ? Ink.soft : #93372a; font-size: 11px;
             text: root.busy ? (root.live-text != "" ? "正在接收回复…" : root.live-thought != "" ? "正在思考…" : "正在等待模型回复…") : root.error-text != "" ? root.error-text
-                : root.pending ? "上一条消息尚未收到回复" : ""; }
-        if (root.pending && !root.busy): SmallButton { x: meter.x - 100px; y: parent.height - 42px; width: 92px;
+                : root.stopped ? "已停止回复" : root.pending ? "上一条消息尚未收到回复" : ""; }
+        if (root.show-retry): SmallButton { x: meter.x - 100px; y: parent.height - 42px; width: 92px;
             label: "重试上条"; glyph: @image-url("assets/reset.svg"); available: root.model-index >= 0; activate => { root.send("", true); } }
         meter := Rectangle { x: select-model.x - 26px; y: send.y; width: 26px; height: send.height;
             property <angle> used-angle: min(root.fraction, 0.9999)*360deg;
@@ -216,11 +221,28 @@ export component ChatPage inherits Rectangle {
         }
         send := Rectangle { x: parent.width - self.width - 12px; y: parent.height - 44px; width: 84px; height: 36px;
             border-radius: 12px; background: send-hit.hovered ? #2170e4 : #0058be;
-            HorizontalLayout { alignment: center; spacing: 5px;
-                Label { text: root.pending && !root.busy ? "替换" : "发送"; color: white; font-size: 15px; }
-                Image { width: 17px; source: @image-url("assets/send-up.svg"); colorize: white; }
+            Rectangle { width: action-label.preferred-width + 5px + 18px; height: parent.height;
+                x: (parent.width - self.width) / 2; y: 0px;
+                action-label := Label { x: 0px; y: 0px; width: self.preferred-width; height: parent.height; vertical-alignment: center;
+                    text: root.busy ? "停止" : root.can-resume ? "恢复" : "发送"; color: white; font-size: 15px; }
+                Rectangle { x: action-label.width + 5px; y: (parent.height - self.height) / 2; width: 18px; height: 18px;
+                    if (root.busy): Rectangle { x: 3px; y: 3px; width: 12px; height: 12px; border-radius: 2px; background: white; }
+                    if (root.can-resume): Path { x: 0px; y: 0px; width: 18px; height: 18px; viewbox-width: 18; viewbox-height: 18;
+                        stroke: white; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round;
+                        MoveTo { x: 4; y: 3; } LineTo { x: 15; y: 9; } LineTo { x: 4; y: 15; } LineTo { x: 4; y: 3; } }
+                    if (!root.busy && !root.can-resume): Path { x: 0px; y: 0px; width: 18px; height: 18px; viewbox-width: 18; viewbox-height: 18;
+                        stroke: white; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round;
+                        MoveTo { x: 9; y: 15; } LineTo { x: 9; y: 3; } MoveTo { x: 4; y: 8; } LineTo { x: 9; y: 3; } LineTo { x: 14; y: 8; } }
+                }
             }
-            send-hit := Hit { enabled: !root.busy && editor.text != ""; accessible-label: root.pending ? "替换并发送" : "发送"; activate => { root.submit(); } }
+            send-hit := Hit { enabled: root.busy || editor.text != "" || (root.can-resume && root.model-index >= 0);
+                accessible-label: action-label.text;
+                activate => {
+                    if (root.busy) { root.stop(); }
+                    else if (root.can-resume) { root.continue-reply(); }
+                    else { root.submit(); }
+                }
+            }
         }
     }
     if (root.menu): Rectangle {

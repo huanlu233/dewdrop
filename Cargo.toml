@@ -1,6 +1,6 @@
 [package]
 name = "dewdrop"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 build = "build.rs"
 
@@ -8,6 +8,7 @@ build = "build.rs"
 base64 = "0.23"
 png = "0.18"
 rand = "0.9"
+ring = "0.17.14"
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg-wgpu", "compat-1-2"] }
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }

@@ -31,6 +31,9 @@ export global SettingsState {
     callback open();
     callback cancel();
     callback save();
+    in-out property <float> compression-percent: 80;
+    in-out property <string> compression-prompt;
+    callback save-compression();
     callback edit-profile(string);
     callback delete-profile(string);
     callback check-update();

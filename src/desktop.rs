@@ -11,8 +11,10 @@ pub fn configure() -> Result<(), slint::PlatformError> {
             window::Icon,
         };
         builder.with_winit_window_attributes_hook(|attrs| {
-            attrs.with_taskbar_icon(Icon::from_resource(1, None).ok())
-                .with_undecorated_shadow(true).with_corner_preference(CornerPreference::Round)
+            attrs
+                .with_taskbar_icon(Icon::from_resource(1, None).ok())
+                .with_undecorated_shadow(true)
+                .with_corner_preference(CornerPreference::Round)
         })
     };
     builder.select()

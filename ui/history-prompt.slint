@@ -3,6 +3,7 @@ import { Button } from "dialog-controls.slint";
 
 export component HistoryPrompt inherits FocusScope {
     in property <bool> rename;
+    in property <string> heading: rename ? "重命名对话" : "删除对话？";
     in-out property <string> name;
     in property <string> description;
     callback cancel();
@@ -19,7 +20,7 @@ export component HistoryPrompt inherits FocusScope {
     Rectangle { background: #0f172a59; backdrop-blur: 3px; TouchArea {} }
     panel := Rectangle { width: 416px; height: root.rename ? 216px : 194px; border-radius: 20px; background: white;
         drop-shadow-blur: 28px; drop-shadow-offset-y: 8px; drop-shadow-color: #0b1c3026;
-        Label { x: 24px; y: 22px; height: 26px; text: root.rename ? "重命名对话" : "删除对话？"; font-size: 18px; font-weight: 600; }
+        Label { x: 24px; y: 22px; height: 26px; text: root.heading; font-size: 18px; font-weight: 600; }
         field := Rectangle { visible: root.rename; x: 24px; y: 64px; width: parent.width - 48px; height: 44px; border-radius: 10px; border-width: 1px;
             border-color: edit.has-focus ? #0058be : Ink.line;
             edit := TextInput { x: 12px; width: parent.width - 24px; height: parent.height; single-line: true; text <=> root.name;

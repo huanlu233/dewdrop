@@ -1,0 +1,82 @@
+import { ScrollView } from "std-widgets.slint";
+import { Label, Hit, Ink } from "components.slint";
+import { Button } from "dialog-controls.slint";
+
+export struct ResourceItem { title: string, filename: string, summary: string }
+export struct ResourceGroup { title: string, items: [ResourceItem] }
+
+component Shelf inherits Rectangle {
+    in property <ResourceGroup> group;
+    in property <image> glyph;
+    callback import-card();
+    callback view(string);
+    callback remove(string, string);
+    private property <bool> folded;
+    height: 62px + (folded ? 0px : max(55px, group.items.length * 66px) + 6px);
+    background: white; border-radius: 16px; border-width: 1px; border-color: #dddedd;
+    Rectangle {
+        x: 18px; y: 13px; width: 36px; height: 36px; border-radius: 11px; background: #eeefed;
+        Image { width: 20px; height: 20px; source: root.glyph; colorize: #353a36; }
+    }
+    name := Label { x: 66px; y: 0; height: 62px; width: self.preferred-width; text: root.group.title; font-size: 18px; font-weight: 650; }
+    Label { x: name.x + name.width + 10px; y: 0; height: 62px;
+        text: root.group.items.length + " 项"; color: #656964; font-size: 12px; }
+    Button { x: parent.width - 145px; y: 14px; width: 92px; height: 34px; label: "导入"; glyph: @image-url("assets/plus.svg");
+        hint: "导入" + root.group.title; fill: #2e322f; foreground: white; hover-fill: #444945; pressed-fill: #202320;
+        activate => { root.import-card(); } }
+    toggle := Rectangle { x: parent.width - 48px; y: 14px; width: 32px; height: 34px; border-radius: 10px;
+        background: fold.hovered || fold.has-focus ? #f0f1ef : transparent;
+        Image { width: 16px; height: 16px; source: @image-url("assets/arrow.svg"); transform-rotation: root.folded ? 0deg : 90deg; colorize: #616761; }
+        fold := Hit { accessible-label: (root.folded ? "展开" : "收起") + root.group.title;
+            activate => { root.folded = !root.folded; } }
+    }
+    if (!root.folded): Rectangle {
+        x: 18px; y: 61px; width: parent.width - 36px; height: 1px; background: #e5e6e3;
+    }
+    if (!root.folded && root.group.items.length == 0): Label {
+        x: 20px; y: 62px; height: 55px; color: Ink.soft; font-size: 13px;
+        text: "尚未导入" + root.group.title;
+    }
+    if (!root.folded): VerticalLayout {
+        x: 10px; y: 62px; width: parent.width - 20px; height: root.group.items.length * 66px;
+        for row in root.group.items: Rectangle { height: 66px; border-radius: 8px;
+            background: open.hovered || open.has-focus ? #f4f5f3 : transparent;
+            title := Label { x: 12px; y: 9px; width: parent.width - 118px; height: 24px;
+                text: row.title; overflow: elide; font-size: 15px; font-weight: 600; }
+            Label { x: 12px; y: 34px; width: title.width; height: 20px; text: row.filename + "   ·   " + row.summary;
+                overflow: elide; color: #626762; font-size: 12px; }
+            open := Hit { x: 0; y: 0; width: parent.width - 85px; height: parent.height;
+                accessible-label: "查看" + row.title; activate => { root.view(row.filename); } }
+            Button { x: parent.width - 76px; width: 66px; height: 34px; fill: transparent;
+                hover-fill: #f9e7e5; pressed-fill: #f0d4d1; foreground: #6b4642;
+                glyph: @image-url("assets/trash.svg"); label: "删除"; hint: "删除" + row.title;
+                activate => { root.remove(row.filename, row.title); } }
+        }
+    }
+}
+
+export component ResourceLibrary inherits Rectangle {
+    in property <[ResourceGroup]> groups;
+    callback back();
+    callback import-card(int);
+    callback view(int, string);
+    callback remove(int, string, string);
+    background: #f7f7f5;
+    property <length> inset: max(20px, (self.width - 900px) / 2);
+    Button { x: root.inset; y: 10px; width: 88px; height: 32px;
+        label: "起始页"; glyph: @image-url("assets/back.svg"); fill: transparent; hover-fill: #ebede9;
+        activate => { root.back(); } }
+    Label { x: root.inset + 4px; y: 48px; height: 48px; text: "资源库"; font-size: 32px; font-weight: 700; }
+    ScrollView { x: root.inset; y: 112px; width: parent.width - 2 * root.inset; height: parent.height - self.y - 16px;
+        horizontal-scrollbar-policy: always-off; content-width: self.visible-width; content-height: shelves.preferred-height;
+        shelves := VerticalLayout { width: parent.width; spacing: 12px; alignment: start;
+            for group[i] in root.groups: Shelf {
+                group: group;
+                glyph: i == 0 ? @image-url("assets/resources.svg") : i == 1 ? @image-url("assets/person.svg") : @image-url("assets/module.svg");
+                import-card => { root.import-card(i); }
+                view(key) => { root.view(i, key); }
+                remove(key, title) => { root.remove(i, key, title); }
+            }
+        }
+    }
+}
