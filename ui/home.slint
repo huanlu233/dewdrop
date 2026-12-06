@@ -1,5 +1,7 @@
 import { ListView, TextEdit } from "std-widgets.slint";
 import { Ink, Label, Micro, Hit, Action } from "components.slint";
+import { ResourceLibrary, ResourceGroup } from "resource-library.slint";
+export { ResourceGroup, ResourceItem } from "resource-library.slint";
 import { Workspace } from "workspace.slint";
 import { TitleBar } from "titlebar.slint";
 import { ChatPage, ChatRow } from "chat.slint";
@@ -15,7 +17,6 @@ import { HistoryMenu } from "history-menu.slint";
 import { HistoryPrompt } from "history-prompt.slint";
 
 export struct HistoryItem { id: string, title: string, selected: bool }
-export struct ResourceItem { title: string, detail: string }
 export component MainWindow inherits Window {
     title: "DewDrop · 角色扮演工作空间";
     icon: @image-url("assets/mark.svg");
@@ -38,6 +39,7 @@ export component MainWindow inherits Window {
     callback pick-effort(int);
     in property <int> chat-index: -1;
     in property <bool> chat-busy;
+    in property <bool> chat-stopped;
     in property <bool> chat-pending;
     in property <string> chat-error;
     in-out property <string> chat-draft;
@@ -45,19 +47,25 @@ export component MainWindow inherits Window {
     callback pick-chat-model(int);
     callback send-chat(string, bool) -> bool;
     callback regenerate-chat();
+    callback stop-chat();
+    callback continue-chat();
     in property <float> context-limit;
     in property <float> context-used;
     in property <bool> context-estimate;
     in property <string> live-text;
     in property <string> live-thought;
     in property <string> live-label;
-    callback chat-delta(string, string, string, string);
+    callback chat-delta(string, string, string, ResponseInfo);
     callback chat-finished(string, string, string, string, int, string, ResponseInfo);
+    callback context-ready(string, int, bool, string, int);
     callback measure-draft(string);
     callback notify(string);
     in-out property <string> query;
     in property <bool> alphabetical;
-    in property <[ResourceItem]> resources;
+    in property <[ResourceGroup]> resources;
+    private property <int> delete-kind;
+    private property <string> delete-key;
+    private property <string> delete-title;
     in property <string> notice;
     in-out property <string> new-title;
     in property <SetupCard> world;
@@ -93,7 +101,8 @@ export component MainWindow inherits Window {
     callback confirm-history();
     callback choose-file();
     callback choose-resource(int);
-    callback read-resource(int);
+    callback read-resource(int, string);
+    callback delete-resource(int, string);
     in property <string> resource-title;
     in property <string> resource-text;
     callback select-session(string);
@@ -155,6 +164,7 @@ export component MainWindow inherits Window {
             session-id: root.active-id;
             title: root.session-title; rows: root.chat-rows; models: root.chat-models; model-index: root.chat-index;
             busy: root.chat-busy; pending: root.chat-pending; error-text: root.chat-error;
+            stopped: root.chat-stopped;
             draft <=> root.chat-draft;
             home => { root.page = 0; } settings => { SettingsState.open(); }
             choose(i) => { root.pick-chat-model(i); }
@@ -165,34 +175,30 @@ export component MainWindow inherits Window {
             set-effort(i) => { root.pick-effort(i); }
             send(text, retry) => { return root.send-chat(text, retry); }
             regenerate => { root.regenerate-chat(); }
+            stop => { root.stop-chat(); }
+            continue-reply => { root.continue-chat(); }
             notify(text) => { root.notify(text); }
         }
-        if (root.page == 2 || root.page == 5): Rectangle {
-            x: 30px; y: root.custom-titlebar ? 44px : 32px; width: parent.width - 60px; height: parent.height - self.y - 60px;
-            VerticalLayout { spacing: 14px;
-                HorizontalLayout { Action { width: 100px; height: 34px; title: root.page == 5 ? "资源" : "起始页"; icon: @image-url("assets/back.svg"); clicked => { root.page = root.page == 5 ? 2 : 0; } } Rectangle {} }
-                Micro { text: "DEWDROP   /   WORKSPACE"; height: 16px; }
-                Label { text: root.page == 5 ? root.resource-title : root.current-name; height: 46px; font-size: 29px; font-weight: 650; overflow: elide; }
-                if (root.page == 2): VerticalLayout { spacing: 12px;
-                    Label { text: "按类型导入本地文件；新建会话时可从资源库选择。"; color: Ink.muted; height: 24px; }
-                    HorizontalLayout { alignment: start; spacing: 8px; height: 38px;
-                        Action { title: "导入世界书"; icon: @image-url("assets/folder.svg"); width: 126px; clicked => { root.choose-resource(0); } }
-                        Action { title: "导入角色卡"; icon: @image-url("assets/folder.svg"); width: 126px; clicked => { root.choose-resource(1); } }
-                        Action { title: "导入补充卡"; icon: @image-url("assets/folder.svg"); width: 126px; clicked => { root.choose-resource(2); } }
-                    }
-                    if (root.resources.length == 0): Label { text: "资源库为空。"; color: Ink.soft; height: 32px; }
-                    if (root.resources.length > 0): ListView { height: max(120px, main.height - 340px);
-                        for item[idx] in root.resources: Rectangle { height: 52px; border-radius: 8px;
-                            background: resource-hit.hovered || resource-hit.has-focus ? #eef0f3 : transparent;
-                            Label { x: 10px; y: 5px; height: 22px; width: parent.width - 20px; text: item.title; overflow: elide; }
-                            Label { x: 10px; y: 27px; height: 18px; width: parent.width - 20px; text: item.detail; overflow: elide; color: Ink.muted; font-size: 11px; }
-                            resource-hit := Hit { accessible-label: item.title + "，" + item.detail; activate => { root.read-resource(idx); } }
-                        }
-                    }
-                }
-                if (root.page == 5): TextEdit { text: root.resource-text; read-only: true; height: max(150px, main.height - 360px); }
-                Rectangle { vertical-stretch: 1; }
+        if (root.page == 2): ResourceLibrary {
+            x: 0; y: root.custom-titlebar ? 40px : 12px;
+            width: parent.width; height: parent.height - self.y;
+            groups: root.resources;
+            back => { root.page = 0; }
+            import-card(kind) => { root.choose-resource(kind); }
+            view(kind, key) => { root.read-resource(kind, key); }
+            remove(kind, key, title) => {
+                root.delete-kind = kind;
+                root.delete-title = title;
+                root.delete-key = key;
             }
+        }
+        if (root.page == 5): VerticalLayout {
+            x: 30px; y: root.custom-titlebar ? 48px : 28px;
+            width: parent.width - 60px; height: parent.height - self.y - 28px; spacing: 16px;
+            Button { width: 90px; height: 36px; label: "资源库"; glyph: @image-url("assets/back.svg"); outlined: true;
+                activate => { root.page = 2; } }
+            Label { height: 42px; text: root.resource-title; font-size: 28px; font-weight: 650; overflow: elide; }
+            TextEdit { text: root.resource-text; read-only: true; vertical-stretch: 1; }
         }
         if (root.custom-titlebar && !root.full-screen): TitleBar {
             x: root.page == 4 ? 72px : 0px; y: root.page == 4 ? 8px : 0px; width: parent.width - self.x; is-maximized: root.maximized;
@@ -233,6 +239,12 @@ export component MainWindow inherits Window {
         rename: root.history-prompt == 1; name <=> root.prompt-title;
         description: root.prompt-description;
         cancel => { root.cancel-history(); } confirm => { root.confirm-history(); }
+    }
+    if (root.delete-key != ""): HistoryPrompt {
+        heading: "从资源库删除卡片？";
+        description: "删除「" + root.delete-title + "」（" + root.delete-key + "）。已有会话保留自己的卡片副本。";
+        cancel => { root.delete-key = ""; }
+        confirm => { root.delete-resource(root.delete-kind, root.delete-key); root.delete-key = ""; }
     }
     if (root.notice != ""): Rectangle {
         width: min(root.width - 40px, 440px, message.preferred-width + 32px);

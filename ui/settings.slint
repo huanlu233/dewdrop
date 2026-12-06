@@ -1,4 +1,4 @@
-import { ScrollView, ListView, AboutSlint, TextEdit } from "std-widgets.slint";
+import { ScrollView, ListView, AboutSlint, Slider, TextEdit } from "std-widgets.slint";
 import { Ink, Label, Micro, Hit } from "components.slint";
 import { Button } from "dialog-controls.slint";
 import { Box, SettingsForm } from "settings-form.slint";
@@ -34,9 +34,9 @@ component AboutPage inherits VerticalLayout {
             label: S.update-busy ? "检查中…" : "检查更新"; available: !S.update-busy;
             fill: #eff4ff; foreground: #0058be; activate => { S.check-update(); } }
     }
-    Box { height: 84px; Label { x: 20px; y: 12px; height: 22px; text: "本地数据"; font-weight: 600; }
-        Label { x: 20px; y: 40px; width: parent.width - 40px; height: 34px; wrap: word-wrap;
-            text: "会话和设置保存在本机。发送消息时，对话上下文会发给当前选择的模型服务。"; font-size: 12px; color: Ink.muted; } }
+    Box { height: 108px; Label { x: 20px; y: 12px; height: 22px; text: "本地数据"; font-weight: 600; }
+        Label { x: 20px; y: 38px; width: parent.width - 40px; height: 60px; wrap: word-wrap;
+            text: "模型配置和 API 密钥采用简单加密，仅防止直接打开文件查看。会话和卡片按原格式保存在本机。发送消息时，对话上下文会发给所选模型服务。"; font-size: 12px; color: Ink.muted; } }
     Box { height: 80px; background: hit.hovered ? #f4f8ff : white; border-color: hit.has-focus ? #7199c9 : #dde3eb;
         Image { x: 20px; width: 24px; height: 24px; source: @image-url("assets/resources.svg"); colorize: #0058be; }
         Label { x: 58px; y: 16px; height: 23px; text: "感谢与开源协议"; font-size: 15px; font-weight: 600; }
@@ -75,7 +75,7 @@ export component SettingsPage inherits FocusScope {
     init => { root.focus(); }
     capture-key-pressed(e) => {
         if (e.text == Key.Escape) {
-            if (S.tab >= 2) { S.tab -= 1; } else if (S.editing || S.pending-delete != "") { S.show-list(); } else { S.cancel(); }
+            if (S.tab == 2 || S.tab == 3) { S.tab -= 1; } else if (S.editing || S.pending-delete != "") { S.show-list(); } else { S.cancel(); }
             return accept;
         }
         return reject;
@@ -85,14 +85,15 @@ export component SettingsPage inherits FocusScope {
         width: min(1024px, root.width * 0.90); height: min(880px, root.height - 40px, max(620px, root.height * 0.84));
         border-radius: 16px; background: white; drop-shadow-blur: 36px; drop-shadow-color: #0b1c3028; drop-shadow-offset-y: 12px;
         Rectangle { border-radius: 16px; clip: true;
-            if (S.tab < 2): Rectangle {
+            if (S.tab < 2 || S.tab == 4): Rectangle {
                 nav := Rectangle { x: 0; width: min(256px, parent.width * 0.245); background: #f7f9fc;
                     Micro { x: 24px; y: 24px; text: "PREFERENCES"; height: 16px; }
                     Label { x: 24px; y: 47px; height: 32px; text: "系统设置"; font-size: 21px; font-weight: 650; }
                     Label { x: 24px; y: 84px; height: 18px; text: "管理推理参数与客户端环境"; font-size: 12px; color: Ink.muted; }
                     Rectangle { x: 16px; y: 121px; height: 1px; width: parent.width - 32px; background: #e1e6ee; }
                     NavItem { x: 16px; y: 139px; width: parent.width - 32px; idx: 0; name: "配置 AI 模型"; glyph: @image-url("assets/settings.svg"); }
-                    NavItem { x: 16px; y: 189px; width: parent.width - 32px; idx: 1; name: "关于客户端"; glyph: @image-url("assets/info.svg"); }
+                    NavItem { x: 16px; y: 189px; width: parent.width - 32px; idx: 4; name: "上下文压缩"; glyph: @image-url("assets/module.svg"); }
+                    NavItem { x: 16px; y: 239px; width: parent.width - 32px; idx: 1; name: "关于客户端"; glyph: @image-url("assets/info.svg"); }
                 }
                 Rectangle { x: nav.width; width: parent.width - self.x;
                     if (S.editing): Button { x: 18px; y: 10px; width: 36px; height: 36px; hint: "返回模型列表";
@@ -110,6 +111,25 @@ export component SettingsPage inherits FocusScope {
                             SettingsForm {}
                         }
                     }
+                    if (S.tab == 4): ScrollView { y: 56px; height: parent.height - 56px; horizontal-scrollbar-policy: always-off;
+                        VerticalLayout { padding: 24px; spacing: 16px; alignment: start;
+                            Heading { heading: "上下文压缩"; sub: "将早期对话整理成摘要，本地保留完整聊天记录。"; }
+                            Box { height: 316px;
+                                Label { x: 18px; y: 12px; height: 24px; text: "自动压缩阈值"; font-weight: 600; }
+                                Label { x: parent.width - 70px; y: 12px; height: 24px; text: round(S.compression-percent) + "%"; }
+                                Slider { x: 18px; y: 44px; height: 26px; width: parent.width - 36px; minimum: 50; maximum: 95; step: 5;
+                                    accessible-label: "自动压缩阈值"; value <=> S.compression-percent;
+                                    changed(v) => { self.value = round(v / self.step) * self.step; } }
+                                Label { x: 18px; y: 76px; height: 40px; width: parent.width - 36px; wrap: word-wrap; font-size: 12px; color: Ink.muted;
+                                    text: "按整个窗口估算；预留回复空间不足时会提前压缩。压缩会额外调用当前模型。"; }
+                                Label { x: 18px; y: 124px; height: 22px; text: "压缩系统提示词"; font-weight: 600; }
+                                TextEdit { x: 18px; y: 154px; width: parent.width - 36px; height: 92px;
+                                    accessible-label: "压缩系统提示词"; text <=> S.compression-prompt; }
+                                Button { x: parent.width - 124px; y: 262px; width: 106px; height: 36px; label: "保存设置";
+                                    glyph: @image-url("assets/check.svg"); fill: Ink.text; foreground: white; activate => { S.save-compression(); } }
+                            }
+                        }
+                    }
                     if (S.tab == 1): ScrollView { y: 56px; height: parent.height - 56px; horizontal-scrollbar-policy: always-off;
                         VerticalLayout { padding: 24px; AboutPage {} }
                     }
@@ -123,7 +143,7 @@ export component SettingsPage inherits FocusScope {
                     }
                 }
             }
-            if (S.tab >= 2): Credits {}
+            if (S.tab == 2 || S.tab == 3): Credits {}
         }
     }
 }

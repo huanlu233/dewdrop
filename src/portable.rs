@@ -1,10 +1,9 @@
 use crate::store::{Document, now};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, Cursor, Write},
+    io::{self, Write},
     path::{Component, Path, PathBuf},
 };
 
@@ -39,14 +38,13 @@ impl Kind {
     }
 
     pub fn extensions(self) -> &'static [&'static str] {
-        match self {
-            Self::Character => &["json", "png", "txt", "md", "markdown"],
-            _ => &["json", "txt", "md", "markdown"],
-        }
+        &["json"]
     }
 
     fn supports(self, ext: &str) -> bool {
-        self.extensions().iter().any(|known| known.eq_ignore_ascii_case(ext))
+        self.extensions()
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(ext))
     }
 }
 
@@ -70,6 +68,10 @@ pub struct Cards {
 }
 
 impl Cards {
+    pub fn is_empty(&self) -> bool {
+        self.world.is_none() && self.character.is_none() && self.addons.is_empty()
+    }
+
     pub fn for_kind(&self, kind: Kind) -> &[CardFile] {
         match kind {
             Kind::World => self.world.as_slice(),
@@ -90,6 +92,10 @@ impl Cards {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SavedSession {
     #[serde(default)]
+    pub reply_stopped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<crate::compression::Checkpoint>,
+    #[serde(default)]
     pub messages: Vec<crate::chat_api::Message>,
     #[serde(default)]
     pub chat_model: Option<crate::chat_api::Choice>,
@@ -107,13 +113,17 @@ pub struct Portable {
 
 impl Portable {
     pub fn from_exe(exe: &Path) -> io::Result<Self> {
-        let root = exe.parent().filter(|p| p.is_absolute())
+        let root = exe
+            .parent()
+            .filter(|p| p.is_absolute())
             .ok_or_else(|| io::Error::other("无法确定程序所在目录"))?;
-        Ok(Self { root: root.to_path_buf() })
+        Ok(Self {
+            root: root.to_path_buf(),
+        })
     }
 
     pub fn settings_path(&self) -> PathBuf {
-        self.root.join("settings.json")
+        self.root.join("settings.enc")
     }
 
     fn resource_dir(&self, kind: Kind) -> PathBuf {
@@ -134,7 +144,7 @@ impl Portable {
                     return Ok(());
                 }
                 let filename = basename(&path)?.to_owned();
-                let content = read_card(&path, &fs::read(&path)?)?;
+                let content = read_card(kind, &fs::read(&path)?)?;
                 resources.push(resource(kind, filename, content));
                 Ok(())
             });
@@ -150,13 +160,16 @@ impl Portable {
             return Err(invalid(format!("不支持该{}的文件格式", kind.name())));
         }
         let bytes = fs::read(path)?;
-        let content = read_card(path, &bytes)?;
+        let content = read_card(kind, &bytes)?;
         let dir = self.resource_dir(kind);
         fs::create_dir_all(&dir)?;
         let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
         tmp.write_all(&bytes)?;
         tmp.as_file().sync_all()?;
-        let stem = path.file_stem().and_then(|name| name.to_str()).unwrap_or(original_name);
+        let stem = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or(original_name);
         for copy in 1.. {
             let filename = if copy == 1 {
                 original_name.to_owned()
@@ -172,9 +185,17 @@ impl Portable {
         unreachable!()
     }
 
+    pub fn delete_resource(&self, entry: &Resource) -> io::Result<()> {
+        let name = Path::new(&entry.file.filename);
+        if basename(name)? != entry.file.filename || !entry.kind.supports(extension(name)) {
+            return Err(invalid("无效的资源文件名"));
+        }
+        fs::remove_file(self.resource_dir(entry.kind).join(name))
+    }
+
     pub fn read_resource(&self, entry: &Resource) -> io::Result<Document> {
         let path = self.resource_dir(entry.kind).join(&entry.file.filename);
-        Ok(read_card(&path, &fs::read(&path)?)?.document(&entry.file.filename))
+        Ok(read_card(entry.kind, &fs::read(&path)?)?.document())
     }
 
     pub fn load_sessions(&self) -> (BTreeMap<String, SavedSession>, usize) {
@@ -182,7 +203,9 @@ impl Portable {
         let mut errors = 0;
         scan(&self.session_root(), &mut errors, |entry| {
             let name = entry.file_name();
-            let Some(id) = name.to_str().filter(|id| valid_session_id(id)) else { return Ok(()) };
+            let Some(id) = name.to_str().filter(|id| valid_session_id(id)) else {
+                return Ok(());
+            };
             if !entry.file_type()?.is_dir() {
                 return Ok(());
             }
@@ -197,7 +220,11 @@ impl Portable {
         (sessions, errors)
     }
 
-    pub fn create_session(&self, document: Document, cards: Cards) -> io::Result<(String, SavedSession)> {
+    pub fn create_session(
+        &self,
+        document: Document,
+        cards: Cards,
+    ) -> io::Result<(String, SavedSession)> {
         self.create_with(document, cards, || rand::random_range(0..1_000_000))
     }
 
@@ -212,7 +239,16 @@ impl Portable {
         let root = self.session_root();
         fs::create_dir_all(&root)?;
         let (id, folder) = reserve_folder(&root, || format!("{stamp}{:06}", random()))?;
-        let session = SavedSession { updated, document, cards, messages: Vec::new(), chat_model: None, thinking_effort: None };
+        let session = SavedSession {
+            reply_stopped: false,
+            summary: None,
+            updated,
+            document,
+            cards,
+            messages: Vec::new(),
+            chat_model: None,
+            thinking_effort: None,
+        };
         let result = (|| {
             for kind in Kind::ALL {
                 let selected = session.cards.for_kind(kind);
@@ -252,6 +288,43 @@ impl Portable {
         Ok(folder)
     }
 
+    pub fn session_prompt(&self, id: &str, cards: &Cards) -> io::Result<String> {
+        if cards.is_empty() {
+            return Ok(String::new());
+        }
+        let folder = self.session_folder(id)?;
+        let mut sections = vec!["请按以下设定进行角色扮演。".to_string()];
+        if !cards.addons.is_empty() {
+            sections.push("补充卡与世界书或角色卡发生冲突时，以补充卡为准。".into());
+        }
+        for kind in Kind::ALL {
+            for entry in cards.for_kind(kind) {
+                let read = || {
+                    let name = Path::new(&entry.filename);
+                    if basename(name)? != entry.filename || !kind.supports(extension(name)) {
+                        return Err(invalid("需要 Dewdrop 私有 JSON 卡片"));
+                    }
+                    let dir = folder.join(kind.folder());
+                    let path = dir.join(name);
+                    if !fs::symlink_metadata(&dir)?.is_dir()
+                        || !fs::symlink_metadata(&path)?.is_file()
+                    {
+                        return Err(invalid("无效的卡片副本"));
+                    }
+                    read_card(kind, &fs::read(path)?)
+                };
+                let card = read().map_err(|e| {
+                    io::Error::new(
+                        e.kind(),
+                        format!("无法加载{}「{}」：{e}", kind.name(), entry.filename),
+                    )
+                })?;
+                sections.push(format!("【{}】\n{}", kind.name(), card.prompt));
+            }
+        }
+        Ok(sections.join("\n\n"))
+    }
+
     pub fn save_session(&self, id: &str, session: &SavedSession) -> io::Result<()> {
         write_session(&self.session_folder(id)?, session)
     }
@@ -262,14 +335,22 @@ impl Portable {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e),
         };
-        let trash = tempfile::Builder::new().prefix(".deleted-").tempdir_in(self.session_root())?;
+        let trash = tempfile::Builder::new()
+            .prefix(".deleted-")
+            .tempdir_in(self.session_root())?;
         // An atomic move removes the entry from history even if physical cleanup fails.
         fs::rename(folder, trash.path().join("session"))
     }
 }
 
 pub fn sort_resources(resources: &mut [Resource]) {
-    resources.sort_by_cached_key(|r| (r.kind as usize, r.file.title.to_lowercase(), r.file.filename.to_lowercase()));
+    resources.sort_by_cached_key(|r| {
+        (
+            r.kind as usize,
+            r.file.title.to_lowercase(),
+            r.file.filename.to_lowercase(),
+        )
+    });
 }
 
 fn scan(dir: &Path, errors: &mut usize, mut read: impl FnMut(fs::DirEntry) -> io::Result<()>) {
@@ -294,7 +375,10 @@ fn write_session(folder: &Path, session: &SavedSession) -> io::Result<()> {
     Ok(())
 }
 
-fn reserve_folder(root: &Path, mut candidate: impl FnMut() -> String) -> io::Result<(String, PathBuf)> {
+fn reserve_folder(
+    root: &Path,
+    mut candidate: impl FnMut() -> String,
+) -> io::Result<(String, PathBuf)> {
     loop {
         let id = candidate();
         let folder = root.join(&id);
@@ -322,7 +406,9 @@ fn base36(mut value: u128) -> String {
 fn valid_session_id(id: &str) -> bool {
     id.is_ascii() && id.len() > 6 && id.len() <= 31 && {
         let (stamp, random) = id.split_at(id.len() - 6);
-        stamp.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+        stamp
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
             && random.bytes().all(|b| b.is_ascii_digit())
     }
 }
@@ -343,54 +429,98 @@ fn extension(path: &Path) -> &str {
 }
 
 struct CardContent {
-    title: Option<String>,
+    title: String,
     text: String,
-    description: Option<String>,
+    summary: String,
+    prompt: String,
 }
 
 impl CardContent {
-    fn document(self, filename: &str) -> Document {
-        let stem = Path::new(filename).file_stem().and_then(|name| name.to_str()).unwrap_or(filename);
-        Document { title: self.title.unwrap_or_else(|| stem.to_owned()), text: self.text }
+    fn document(self) -> Document {
+        Document {
+            title: self.title,
+            text: self.text,
+        }
     }
 }
 
-fn read_card(path: &Path, bytes: &[u8]) -> io::Result<CardContent> {
-    let ext = extension(path);
-    let png = ext.eq_ignore_ascii_case("png");
-    let text = if png {
-        let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info().map_err(|e| invalid(e.to_string()))?;
-        reader.finish().map_err(|e| invalid(e.to_string()))?;
-        let chunks = &reader.info().uncompressed_latin1_text;
-        let chunk = ["ccv3", "chara"].into_iter().find_map(|key| {
-            chunks.iter().find(|chunk| chunk.keyword.eq_ignore_ascii_case(key))
-        }).ok_or_else(|| invalid("此 PNG 不含角色卡数据"))?;
-        let json = STANDARD.decode(chunk.text.trim()).map_err(|_| invalid("PNG 角色卡数据无法解码"))?;
-        String::from_utf8(json).map_err(|_| invalid("角色卡内容不是 UTF-8 文本"))?
-    } else {
-        std::str::from_utf8(bytes).map_err(|_| invalid("请选择 UTF-8 编码的文件"))?
-            .trim_start_matches('\u{feff}').to_owned()
+fn read_card(kind: Kind, bytes: &[u8]) -> io::Result<CardContent> {
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| invalid("请选择 UTF-8 编码的文件"))?
+        .trim_start_matches('\u{feff}');
+    let json: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| invalid(format!("JSON 格式无效：{e}")))?;
+    let required = |key: &str| {
+        json[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| invalid(format!("字段 {key} 需要非空文本")))
     };
-    let (title, description) = if png || ext.eq_ignore_ascii_case("json") {
-        let json: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|e| invalid(format!("JSON 格式无效：{e}")))?;
-        let field = |name: &str| {
-            [json.get("data").and_then(|data| data.get(name)), json.get(name)].into_iter()
-                .flatten().filter_map(serde_json::Value::as_str).map(str::trim)
-                .find(|value| !value.is_empty()).map(str::to_owned)
-        };
-        (field("name"), field("description"))
-    } else {
-        (None, None)
+    required("id")?;
+    required("author")?;
+    let title = required("title")?.to_owned();
+    let version = &json["version"];
+    let numeric_version = version.as_u64().or_else(|| {
+        version
+            .as_str()
+            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|s| s.parse().ok())
+    });
+    if !numeric_version.is_some_and(|n| n >= 1) {
+        return Err(invalid("字段 version 需要正整数"));
+    }
+    let (summary, prompt) = match kind {
+        Kind::World | Kind::Addon => {
+            let content = required("content")?;
+            (content, content.to_owned())
+        }
+        Kind::Character => {
+            let name = required("name")?;
+            let description = required("description")?;
+            let personality = required("personality")?;
+            let mut lines = vec![
+                format!("扮演角色：{name}"),
+                format!("角色描述：{description}"),
+                format!("性格：{personality}"),
+            ];
+            for (key, label) in [("speech_style", "说话风格"), ("scenario", "情境")] {
+                if let Some(value) = json.get(key) {
+                    let value = value
+                        .as_str()
+                        .ok_or_else(|| invalid(format!("字段 {key} 需要文本")))?
+                        .trim();
+                    if !value.is_empty() {
+                        lines.push(format!("{label}：{value}"));
+                    }
+                }
+            }
+            (description, lines.join("\n"))
+        }
     };
-    Ok(CardContent { title, text, description })
+    Ok(CardContent {
+        title,
+        text: text.into(),
+        summary: summary
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(65)
+            .collect(),
+        prompt,
+    })
 }
 
 fn resource(kind: Kind, filename: String, content: CardContent) -> Resource {
-    let summary = content.description.as_deref().unwrap_or(&content.text)
-        .lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("").chars().take(65).collect();
-    let doc = content.document(&filename);
-    Resource { kind, file: CardFile { filename, title: doc.title }, summary }
+    Resource {
+        kind,
+        file: CardFile {
+            filename,
+            title: content.title,
+        },
+        summary: content.summary,
+    }
 }
 
 #[cfg(test)]
@@ -427,47 +557,64 @@ mod tests {
         let mut settings = Store::load(&db.settings_path())?;
         settings.alphabetical = true;
         settings.save(&db.settings_path())?;
-        assert!(installed.join("settings.json").is_file());
+        assert!(installed.join("settings.enc").is_file());
 
         let json = input.path().join("设定.json");
-        let world = "{\"name\":\"迷雾森林\",\"entries\":[]}".as_bytes();
+        let world =
+            r#"{"id":"w","title":"迷雾森林","author":"writer","version":1,"content":"第一段设定"}"#
+                .as_bytes();
         fs::write(&json, world)?;
         let original_world = db.import_resource(Kind::World, &json)?;
         let addon_one = db.import_resource(Kind::Addon, &json)?;
-        let second = b"{\"name\":\"another note\"}";
+        let second = br#"{"id":"a","title":"note","author":"writer","version":"1","content":"another note"}"#;
         fs::write(&json, second)?;
         let addon_two = db.import_resource(Kind::Addon, &json)?;
         assert_ne!(addon_one.file.filename, addon_two.file.filename);
 
-        let image = input.path().join("角色.png");
-        let card = r#"{"spec":"chara_card_v2","data":{"name":"主角","description":"描述"}}"#;
-        let mut png_bytes = Vec::new();
-        {
-            let mut encoder = png::Encoder::new(&mut png_bytes, 1, 1);
-            encoder.add_text_chunk("chara".into(), STANDARD.encode(card)).unwrap();
-            encoder.write_header().unwrap().write_image_data(&[0]).unwrap();
-        }
-        fs::write(&image, &png_bytes)?;
+        let image = input.path().join("角色.json");
+        let card = r#"{"id":"c","title":"主角","author":"writer","version":1,"name":"林","description":"描述","personality":"安静"}"#;
+        fs::write(&image, card)?;
         let character = db.import_resource(Kind::Character, &image)?;
         assert_eq!(character.file.title, "主角");
         assert_eq!(db.read_resource(&character)?.text, card);
-        assert_eq!(fs::read(installed.join("resources/worldbooks/设定.json"))?, world);
-        assert_eq!(fs::read(installed.join("resources/characters/角色.png"))?, png_bytes);
-        assert_eq!(fs::read(installed.join("resources/addons").join(&addon_two.file.filename))?, second);
+        assert_eq!(
+            fs::read(installed.join("resources/worldbooks/设定.json"))?,
+            world
+        );
+        assert_eq!(
+            fs::read(installed.join("resources/characters/角色.json"))?,
+            card.as_bytes()
+        );
+        assert_eq!(
+            fs::read(
+                installed
+                    .join("resources/addons")
+                    .join(&addon_two.file.filename)
+            )?,
+            second
+        );
         let (catalog, errors) = db.load_resources();
         assert_eq!((catalog.len(), errors), (4, 0));
         assert_eq!(catalog.iter().filter(|r| r.kind == Kind::Addon).count(), 2);
 
-        let cards = Cards { world: Some(original_world.file), character: Some(character.file),
-            addons: vec![addon_one.file, addon_two.file] };
-        let document = Document { title: "会话".into(), text: "对话正文".into() };
+        let cards = Cards {
+            world: Some(original_world.file),
+            character: Some(character.file.clone()),
+            addons: vec![addon_one.file, addon_two.file],
+        };
+        let document = Document {
+            title: "会话".into(),
+            text: "对话正文".into(),
+        };
         let (id, _) = db.create_session(document.clone(), cards.clone())?;
         let (other, _) = db.create_session(document, Cards::default())?;
         assert_ne!(id, other);
         let (stamp, digits) = id.split_at(id.len() - 6);
         assert!(u128::from_str_radix(stamp, 36).is_ok());
         assert!(digits.bytes().all(|b| b.is_ascii_digit()));
-        fs::remove_file(installed.join("resources/characters/角色.png"))?;
+        db.delete_resource(&character)?;
+        assert_eq!(db.load_resources().0.len(), 3);
+        assert!(image.is_file());
         fs::write(installed.join("resources/worldbooks/设定.json"), b"changed")?;
 
         let relocated = root.path().join("relocated");
@@ -476,21 +623,43 @@ mod tests {
         assert!(Store::load(&restarted.settings_path())?.alphabetical);
         let folder = relocated.join("sessions").join(&id);
         assert_eq!(fs::read(folder.join("worldbooks/设定.json"))?, world);
-        assert_eq!(fs::read(folder.join("characters/角色.png"))?, png_bytes);
-        assert_eq!(fs::read(folder.join("addons").join(&cards.addons[0].filename))?, world);
-        assert_eq!(fs::read(folder.join("addons").join(&cards.addons[1].filename))?, second);
+        assert_eq!(
+            fs::read(folder.join("characters/角色.json"))?,
+            card.as_bytes()
+        );
+        assert_eq!(
+            fs::read(folder.join("addons").join(&cards.addons[0].filename))?,
+            world
+        );
+        assert_eq!(
+            fs::read(folder.join("addons").join(&cards.addons[1].filename))?,
+            second
+        );
         let (mut sessions, errors) = restarted.load_sessions();
         assert_eq!((sessions.len(), errors), (2, 0));
         let session = sessions.get_mut(&id).unwrap();
         assert_eq!(session.document.text, "对话正文");
         assert_eq!(session.cards.character.as_ref().unwrap().title, "主角");
+        let prompt = restarted.session_prompt(&id, &session.cards)?;
+        for part in ["第一段设定", "扮演角色：林", "性格：安静", "another note"] {
+            assert!(prompt.contains(part));
+        }
+        assert_eq!(prompt.matches("【补充卡】").count(), 2);
+        assert!(!prompt.contains("writer"));
         session.document.title = "改名".into();
         restarted.save_session(&id, session)?;
         assert_eq!(restarted.load_sessions().0[&id].document.title, "改名");
         restarted.delete_session(&id)?;
         assert!(!folder.exists());
         assert!(restarted.load_sessions().0.contains_key(&other));
-        assert_eq!(fs::read(restarted.resource_dir(Kind::Addon).join(&cards.addons[0].filename))?, world);
+        assert_eq!(
+            fs::read(
+                restarted
+                    .resource_dir(Kind::Addon)
+                    .join(&cards.addons[0].filename)
+            )?,
+            world
+        );
         Ok(())
     }
 
@@ -498,9 +667,18 @@ mod tests {
     fn failed_copy_does_not_leave_a_new_session() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let db = Portable::from_exe(&root.path().join("dewdrop.exe"))?;
-        let doc = Document { title: "未完成".into(), text: String::new() };
-        let missing = CardFile { filename: "lost.json".into(), title: "遗失".into() };
-        let cards = Cards { character: Some(missing), ..Default::default() };
+        let doc = Document {
+            title: "未完成".into(),
+            text: String::new(),
+        };
+        let missing = CardFile {
+            filename: "lost.json".into(),
+            title: "遗失".into(),
+        };
+        let cards = Cards {
+            character: Some(missing),
+            ..Default::default()
+        };
         assert!(db.create_session(doc, cards).is_err());
         assert!(db.load_sessions().0.is_empty());
         assert_eq!(fs::read_dir(db.session_root())?.count(), 0);
