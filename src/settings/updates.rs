@@ -7,7 +7,7 @@ use url::Url;
 
 const SOURCE: &str = "https://raw.githubusercontent.com/huanlu233/dewdrop/main/update.json";
 // Increment this integer for each release. It is independent of the display version.
-const CURRENT_UPDATE_ID: u64 = 200;
+const CURRENT_UPDATE_ID: u64 = 2;
 
 #[derive(Deserialize)]
 struct Update {
@@ -99,15 +99,15 @@ mod tests {
     #[test]
     fn integer_update_ids_control_version_comparison() {
         assert_eq!(
-            update_status(br#"{"id":201,"version":"0.2.1"}"#, 200),
+            update_status(br#"{"id":3,"version":"0.2.1"}"#, 2),
             Ok("发现新版本 0.2.1".into())
         );
         assert_eq!(
-            update_status(br#"{"id":200,"version":"0.2.0"}"#, 200),
+            update_status(br#"{"id":2,"version":"0.2.0"}"#, 2),
             Ok("当前已是最新版本".into())
         );
         assert_eq!(
-            update_status(br#"{"id":199,"version":"0.3.0"}"#, 200),
+            update_status(br#"{"id":1,"version":"0.3.0"}"#, 2),
             Ok("当前已是最新版本".into())
         );
         for body in [
@@ -116,7 +116,7 @@ mod tests {
             br#"{"id":201,"version":"invalid"}"#,
             b"{}",
         ] {
-            assert!(update_status(body, 200).is_err());
+            assert!(update_status(body, 2).is_err());
         }
     }
 }
