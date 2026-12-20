@@ -1,3 +1,5 @@
-/target/
-/build/local-data.key
-/design/
+.nsh/
+target/
+dewdrop-data.json*
+.env
+.env.*

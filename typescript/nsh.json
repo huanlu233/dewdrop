@@ -1,0 +1,17 @@
+{
+  "name": "dewdrop",
+  "id": "com.example.dewdrop",
+  "version": "0.3b1",
+  "build": 1,
+  "icon": "assets/icons/drop.svg",
+  "capabilities": {
+    "windows": true,
+    "clipboard": true,
+    "picker": true,
+    "network": { "hosts": ["*"] },
+    "fs": {
+      "read": ["."],
+      "write": ["."]
+    }
+  }
+}
