@@ -9,6 +9,7 @@
   },
   "capabilities": {
     "windows": true,
+    "application": true,
     "clipboard": true,
     "picker": true,
     "network": { "hosts": ["*"] },

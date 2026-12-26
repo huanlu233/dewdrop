@@ -98,6 +98,28 @@ for (const [name, launch, width, height, menu] of [
       expect(app.shows(label)).toBe(true);
     }
   });
+
+  test(name + "最小化后再次启动会唤回原窗口", async () => {
+    const app = await launch();
+    const win = app.window("main");
+    await app.press("最小化");
+    await app.waitUntil(() => win.state()?.minimized === true);
+    await app.reopen();
+    expect(app.windowIds()).toEqual(["main"]);
+    expect(win.state()?.minimized).toBe(false);
+    expect(win.state()?.focused).toBe(true);
+    expect(app.quit()).toBe(false);
+  });
+
+  for (const method of ["自绘按钮", "系统"] as const) {
+    test(name + "通过" + method + "关闭后退出应用", async () => {
+      const app = await launch();
+      if (method === "自绘按钮") await app.press("关闭");
+      else await app.window("main").pressClose();
+      expect(app.windowIds()).toEqual([]);
+      expect(app.quit()).toBe(true);
+    });
+  }
 }
 
 test("手机抽屉支持搜索、空结果、多选和关闭", async () => {

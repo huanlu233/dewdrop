@@ -16,9 +16,12 @@ function Submit-DewdropFileDialog([int]$processId, [string]$file) {
     $root = [Windows.Automation.AutomationElement]::RootElement
     $byProcess = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$processId)
     $windows = $root.FindAll([Windows.Automation.TreeScope]::Children,$byProcess)
+    # UI Automation can expose an owned dialog under the now-visible probe window.
+    $byClass = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty,'#32770')
     foreach ($window in $windows) {
-        if ($window.Current.ClassName -ne '#32770') { continue }
-        $controls = $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+        $dialog = $window.FindFirst([Windows.Automation.TreeScope]::Subtree,$byClass)
+        if (!$dialog -or $dialog.Current.ProcessId -ne $processId) { continue }
+        $controls = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
         $edit = $controls | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' -and $_.Current.AutomationId -in '1148','1001' } | Select-Object -Last 1
         $button = $controls | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.AutomationId -eq '1' } | Select-Object -First 1
         if ($edit -and $button) {
@@ -31,7 +34,7 @@ function Submit-DewdropFileDialog([int]$processId, [string]$file) {
 }
 
 foreach ($expected in 'ROLLBACK_OK','REOPEN_OK','TURN_OK','SAVE_OK','READ_OK') {
-    $options = @{ FilePath="$dir/dewdrop.exe"; WorkingDirectory=$testDir.FullName; PassThru=$true; WindowStyle='Hidden' }
+    $options = @{ FilePath="$dir/dewdrop.exe"; WorkingDirectory=$testDir.FullName; PassThru=$true; WindowStyle='Normal' }
     if ($expected -eq 'SAVE_OK') { $options.ArgumentList='--save' }
     if ($expected -eq 'READ_OK') { $options.ArgumentList='--read' }
     $submitted = $false
@@ -41,17 +44,21 @@ foreach ($expected in 'ROLLBACK_OK','REOPEN_OK','TURN_OK','SAVE_OK','READ_OK') {
         do {
             Start-Sleep -Milliseconds 350
             $observed = if (Test-Path $report) { [IO.File]::ReadAllText($report) } else { '' }
-            if ($observed -eq $expected -or "$observed".StartsWith('FAILED') -or $process.HasExited) { break }
+            $process.Refresh()
+            if ($process.HasExited -or "$observed".StartsWith('FAILED')) { break }
+            if ($observed -eq $expected -and $process.MainWindowHandle -ne 0) { break }
             if (!$submitted -and $options.ArgumentList) {
                 $submitted = Submit-DewdropFileDialog $process.Id $selected
             }
         } while ([datetime]::UtcNow -lt $deadline)
         if ($observed -ne $expected) { throw "Expected $expected, observed $observed for process $($process.Id)" }
+        if ($process.HasExited) { throw "Probe exited early ($($process.ExitCode))" }
+        if (!$process.CloseMainWindow()) { throw "No closable probe window after $observed" }
+        if (!$process.WaitForExit(10000)) { throw "Probe still running after closing $observed" }
+        if ($process.ExitCode -ne 0) { throw "Probe exited with $($process.ExitCode) after $observed" }
         Write-Output $observed
     } finally {
-        if (!$process.HasExited) {
-            if (!$process.CloseMainWindow() -or !$process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
-        }
+        if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
     }
 }
 if (!(Test-Path $selected) -or !(Test-Path "$dir/dewdrop.sqlite3") -or (Test-Path "$testDir/dewdrop.sqlite3")) {

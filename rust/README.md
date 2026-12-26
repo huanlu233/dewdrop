@@ -2,7 +2,7 @@
 
 `storage/` 直接依赖 `rusqlite` 的 `bundled` 功能。NSH 模块只接受限定的目录、操作名和绑定参数。每个批次在独立的工作线程任务内打开连接、执行事务、提交或回滚、关闭连接。Android 另存为通过系统的 CREATE_DOCUMENT 获取指定文档的写入权限。Windows 使用 NSH 的 FileDialog，读取文档使用 Picker。
 
-`windows/` 是便携版启动程序。它将相对文件权限锚定在 EXE 旁，注册应用使用的 NSH UI 组件和存储模块。Android 的原生宿主由 `typescript/nsh.json` 中的路径依赖生成。
+`windows/` 是便携版启动程序。它将相对文件权限锚定在 EXE 旁，注册应用使用的 NSH UI 组件和存储模块。Windows 每个应用 ID 只运行一个实例。再次启动时，主窗口通过 `reopen` 恢复并获得焦点。NSH 0.11.0 在最后一个窗口关闭时需要 `capabilities.application` 才能退出进程并释放单实例占用。Android 的原生宿主由 `typescript/nsh.json` 中的路径依赖生成。
 
 ## 自动测试
 
@@ -35,7 +35,9 @@ nsh package tests/DeviceProbe.tsx --target windows --id com.example.dewdrop.stor
 .\tests\verify-packages.ps1 -Standard
 ```
 
-演练验证脚本只启动新解压的独立测试包。它按允许列表检查 ZIP，核对应用 ID 和宿主哈希，从另一工作目录启动，对比原文件和迁移副本。随后故意损坏测试 JSON 并移开切换标记，验证重启时能从 SQLite 补全标记且数据库内容不变。设备探针会从隔离目录多次启动并在系统对话框中选择生成的样本文件。NSH 在同一项目中共用临时图标和宿主构建目录，打包命令需依次执行。
+验证脚本需要可交互的 Windows 桌面。普通包和演练包都要检查 ZIP 内容、应用 ID 和宿主哈希。脚本给新解压的测试副本设置独立 ID，保留演练包的 `.rehearsal` 后缀，从另一工作目录启动。它会最小化主窗口，再次启动并确认原窗口恢复，依次验证自绘关闭按钮和系统关闭请求。每次关闭后进程都必须自行退出并返回 0。
+
+普通包重启后应保留测试 JSON。演练包会对比原文件和迁移副本，随后故意损坏测试 JSON 并移开切换标记，验证重启时能从 SQLite 补全标记且数据库内容不变。设备探针会从隔离目录多次启动并在系统对话框中选择生成的样本文件。NSH 在同一项目中共用临时图标和宿主构建目录，打包命令需依次执行。
 
 ## Android
 
