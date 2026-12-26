@@ -5,8 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
-nsh-platform-windows = { version = "=0.10.1", default-features = false, features = ["js", "crypto", "net", "svg", "webp"] }
-nsh-base = { version = "=0.10.1", default-features = false }
+dewdrop-storage = { path = "../storage" }
+nsh-platform-windows = { version = "=0.11.0", default-features = false, features = ["js", "crypto", "net", "svg", "webp"] }
+nsh-base = { version = "=0.11.0", default-features = false }
 serde_json = "1"
 
 [profile.release]

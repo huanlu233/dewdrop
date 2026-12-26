@@ -1,0 +1,17 @@
+[package]
+name = "dewdrop-storage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "=0.11.0"
+# The upstream "nsh" feature binds to 0.8.1. Use its database API with our 0.11 binding.
+nsh-sqlite = { version = "=0.1.0", default-features = false, features = ["sqlite"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

@@ -12,7 +12,10 @@ fn launch() -> Result<ExitCode, Box<dyn std::error::Error>> {
     // NSH defaults to the bytecode folder. Relative FS grants should follow the EXE.
     bundle.system_paths.plugin_dir = Some(root.to_owned());
     let options = AppOptions {
-        app_id: info["id"].as_str().ok_or("Missing application ID")?.to_owned(),
+        app_id: info["id"]
+            .as_str()
+            .ok_or("Missing application ID")?
+            .to_owned(),
         title: "Dewdrop".into(),
         asset_base: Some(AssetBase::Directory(assets.join("assets"))),
         icon: Some(assets.join("icon.ico")),
@@ -21,8 +24,14 @@ fn launch() -> Result<ExitCode, Box<dyn std::error::Error>> {
         ..AppOptions::default()
     };
     use nsh_base::parts::{Part, core, overlays, select};
-    nsh_platform_windows::set_ui_sets(vec![nsh_base::registry_of([core as Part, overlays as Part, select as Part])]);
-    Ok(nsh_platform_windows::run_app(AppSource::Bundle(bundle), options))
+    nsh_platform_windows::set_ui_sets(vec![
+        nsh_base::registry_of([core as Part, overlays as Part, select as Part]),
+        dewdrop_storage::registry(),
+    ]);
+    Ok(nsh_platform_windows::run_app(
+        AppSource::Bundle(bundle),
+        options,
+    ))
 }
 
 fn main() -> ExitCode {

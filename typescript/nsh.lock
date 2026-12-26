@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "dewdrop-storage",
+      "version": "0.1.0",
+      "path": "../rust/storage",
+      "module": "dewdrop-storage"
+    }
+  ]
+}
