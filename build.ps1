@@ -1,12 +1,16 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param(
-    [ValidateSet('All','Check','Test','Windows','Android','Verify')]
+    [ValidateSet('All','Check','Test','Windows','Android','Verify','Version')]
     [string]$Task = 'All',
     [switch]$Rehearsal,
     [ValidateSet('arm64-v8a','x86_64')]
     [string]$Abi = 'arm64-v8a',
-    [switch]$Offline
+    [switch]$Offline,
+    [ValidateNotNullOrEmpty()]
+    [string]$Set,
+    [switch]$Sync,
+    [switch]$WhatIf
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -14,10 +18,16 @@ $build = Join-Path $root 'build'
 $work = Join-Path $build 'work'
 $source = Join-Path $root 'typescript'
 $tools = Join-Path $build 'tools'
-$manifest = Get-Content "$source/nsh.json" -Raw | ConvertFrom-Json
-$update = Get-Content "$root/update.json" -Raw | ConvertFrom-Json
-if ($manifest.version -cne $update.version -or $manifest.build -ne $update.id) {
-    throw 'Release version/build in typescript/nsh.json must match version/id in update.json.'
+. "$root/scripts/version.ps1"
+if ($Task -ne 'Version' -and ($Set -or $Sync -or $WhatIf)) { throw 'Only Version accepts -Set, -Sync or -WhatIf.' }
+if ($Set -and $Sync) { throw 'Use either -Set or -Sync.' }
+if ($WhatIf -and !$Set -and !$Sync) { throw '-WhatIf requires -Set or -Sync.' }
+if ($Task -eq 'Version' -and ($Rehearsal -or $PSBoundParameters.ContainsKey('Abi'))) {
+    throw 'Version does not accept package options.'
+}
+
+function Assert-DewdropToolchain {
+    if ((nsh --version) -notmatch '^nsh 0\.11\.0\b') { throw 'Install NSH 0.11.0 on PATH or in build/tools/nsh.' }
 }
 
 function Invoke-DewdropCommand([string]$program, [string[]]$arguments) {
@@ -47,6 +57,7 @@ function Initialize-DewdropWork {
     foreach ($file in 'App.tsx','MobilePreview.tsx') { Copy-Item -LiteralPath "$source/$file" -Destination $work -Force }
     # Keep the probe in the same NSH project so it links the real native module.
     [IO.File]::WriteAllText("$work/DeviceProbe.tsx", 'import "./tests/DeviceProbe";')
+    [IO.File]::WriteAllText("$work/tests/expectedVersion.ts", ('export const expectedVersion = "{0}";' -f $manifest.version))
     foreach ($file in 'nsh.json','nsh.lock') {
         $json = [IO.File]::ReadAllText("$source/$file").Replace('../rust/storage','../../rust/storage')
         [IO.File]::WriteAllText("$work/$file", $json)
@@ -79,6 +90,7 @@ function Build-DewdropWindows([bool]$trial) {
 }
 
 function Build-DewdropAndroid {
+    if (!$env:ANDROID_HOME) { $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT }
     if (!$env:ANDROID_HOME -and (Test-Path "$tools/android")) { $env:ANDROID_HOME = Join-Path $tools 'android' }
     if (!$env:ANDROID_NDK_HOME -and (Test-Path "$env:ANDROID_HOME/android-ndk-r28c")) {
         $env:ANDROID_NDK_HOME = Join-Path $env:ANDROID_HOME 'android-ndk-r28c'
@@ -111,6 +123,19 @@ function Build-DewdropAndroid {
         try { $info = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         if ($info.id -cne $id) { throw "Unexpected Android application ID: $($info.id)" }
     } finally { $apk.Dispose() }
+    # NSH's assets/nsh/app.json only contains the ID. Check the compiled manifest too.
+    $aaptName = if ($IsWindows) { 'aapt.exe' } else { 'aapt' }
+    $aapt = Get-ChildItem "$env:ANDROID_HOME/build-tools/*/$aaptName" -File -ErrorAction SilentlyContinue |
+        Sort-Object { $_.Directory.Name -as [version] } -Descending | Select-Object -First 1
+    if (!$aapt) { $aapt = Get-Command $aaptName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if (!$aapt) { throw "Cannot verify APK. Install Android SDK Build Tools and set ANDROID_HOME or add $aaptName to PATH." }
+    $badging = @(& $aapt dump badging "$stage/dewdrop.apk")
+    if ($LASTEXITCODE -or $badging[0] -cnotmatch "^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'") {
+        throw 'Cannot read AndroidManifest.xml package and version from APK.'
+    }
+    if ($Matches[1] -cne $id -or $Matches[2] -cne [string]$manifest.build -or $Matches[3] -cne $manifest.version) {
+        throw "Expected $id versionCode=$($manifest.build) versionName=$($manifest.version), got $($badging[0])"
+    }
     [IO.Directory]::CreateDirectory($output) | Out-Null
     Copy-Item -LiteralPath "$stage/dewdrop.apk" -Destination "$output/dewdrop-$Abi.apk" -Force
     Write-Output "$output/dewdrop-$Abi.apk"
@@ -124,19 +149,30 @@ foreach ($key in 'PATH','CARGO_NET_OFFLINE','CARGO_TARGET_DIR','ANDROID_HOME','A
 }
 Push-Location $root
 try {
-    [IO.Directory]::CreateDirectory($work) | Out-Null
+    [IO.Directory]::CreateDirectory($build) | Out-Null
     try { $lock = [IO.File]::Open("$build/build.lock",'OpenOrCreate','ReadWrite','None') }
     catch [IO.IOException] { throw "Cannot lock $build/build.lock. Check for another running build. $_" }
     if (Test-Path "$tools/nsh/bin/nsh.exe") { $env:PATH = (Join-Path $tools 'nsh/bin') + [IO.Path]::PathSeparator + $env:PATH }
-    if ((nsh --version) -notmatch '^nsh 0\.11\.0\b') { throw 'Install NSH 0.11.0 on PATH or in build/tools/nsh.' }
     if ($Offline) { $env:CARGO_NET_OFFLINE = 'true' }
+    $release = Get-DewdropRelease $root
+    if ($Task -eq 'Version') {
+        Invoke-DewdropVersion $release -Target $Set -Sync:$Sync -Preview:$WhatIf
+        return
+    }
+    Assert-DewdropRelease $release
+    $manifest = $release.Manifest
+    Assert-DewdropToolchain
+    [IO.Directory]::CreateDirectory($work) | Out-Null
     Initialize-DewdropWork
     if ($Task -in 'All','Test','Verify','Check') {
         $env:CARGO_TARGET_DIR = "$build/cargo"
         $crate = @('--manifest-path','rust/storage/Cargo.toml')
         Invoke-DewdropCommand cargo (@('fmt') + $crate + @('--check'))
         Invoke-DewdropCommand cargo (@('clippy') + $crate + @('--locked','--all-targets','--','-D','warnings'))
-        if ($Task -ne 'Check') { Invoke-DewdropCommand cargo (@('test') + $crate + @('--locked')) }
+        if ($Task -ne 'Check') {
+            Invoke-DewdropCommand cargo (@('test') + $crate + @('--locked'))
+            & "$root/scripts/verify-version.ps1"
+        }
     }
     Set-Location $work
     $env:CARGO_TARGET_DIR = "$work/target"
@@ -157,6 +193,9 @@ try {
     }
 } finally {
     if ($lock) { $lock.Dispose() }
-    foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+    foreach ($key in $saved.Keys) {
+        if ($null -eq $saved[$key]) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+    }
     Pop-Location
 }
