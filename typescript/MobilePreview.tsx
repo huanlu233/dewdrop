@@ -1,7 +1,7 @@
 import { mount } from "nsh";
 import { AppWindow } from "./desktop/AppWindow";
 import { Mobile } from "./mobile/Mobile";
-import "./shared/settingsModules";
+import "./shared/settings/settingsModules";
 
 function PhonePreview() {
   return <AppWindow title="Dewdrop · 手机预览" barHeight={48} leftInset={66}

@@ -1,3 +1,4 @@
+import { StorageGate } from "../shared/persistence/StorageGate";
 import { Scroll, Text, View, createAnimatedValue, reduceMotion, signal } from "nsh";
 import { Button, Input, Tooltip, createNavStack, NavStack, NavPage } from "nsh/base";
 import { DesktopNewChat } from "./DesktopNewChat";
@@ -8,7 +9,7 @@ import { Icon, type IconName } from "../shared/Icon";
 import { C, row, center, focus, body, mono } from "../shared/theme";
 import { DesktopConversation } from "./DesktopConversation";
 import type { StoredConversation } from "../shared/storage";
-import { createChatUI } from "../shared/chatUI";
+import { createChatUI } from "../shared/chat/chatUI";
 import { createWelcome, Welcome } from "../shared/Welcome";
 
 const barHeight = 36;
@@ -172,6 +173,6 @@ function DesktopHome() {
 export function Desktop() {
   return <AppWindow title="Dewdrop" barHeight={barHeight} leftInset={44}
     defaultSize={{ width: 1120, height: 760 }} minSize={{ width: 800, height: 560 }}>
-    <DesktopHome />
+    <StorageGate home={DesktopHome} />
   </AppWindow>;
 }

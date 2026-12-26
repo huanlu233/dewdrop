@@ -2,8 +2,8 @@ import { keyboardFrame, safeArea, Scroll, Text, View, windowSize } from "nsh";
 import { Button, Sheet } from "nsh/base";
 import { Icon } from "../shared/Icon";
 import { body, C, center, focus, row } from "../shared/theme";
-import { categories, createNewChatUI } from "../shared/newChat";
-import { box, caption, GroupHeading, ChatHeading, ChooseButton, NameField, PackageField, StartButton } from "../shared/ChatFields";
+import { categories, createNewChatUI } from "../shared/chat/newChat";
+import { box, caption, GroupHeading, ChatHeading, ChooseButton, NameField, PackageField, StartButton } from "../shared/chat/ChatFields";
 import { listHeight, NoMatches, pickerBarsHeight, PickerCard, PickerFooter, pickerGap, PickerHeader, PickerSearch } from "../shared/PickerParts";
 
 export function MobileNewChat(p: { onBack: () => void; onStart: Parameters<typeof createNewChatUI>[0] }) {

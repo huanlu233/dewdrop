@@ -1,8 +1,8 @@
 import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "./Icon";
-import { box, caption, label, title } from "./ChatFields";
-import type { Card, NewChatUI } from "./newChat";
+import { box, caption, label, title } from "./chat/ChatFields";
+import type { Card, NewChatUI } from "./chat/newChat";
 import { body, C, center, focus, mono, row } from "./theme";
 
 const icons = { 角色卡: "person", 世界书: "world", 补充卡: "tune" } as const;

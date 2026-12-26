@@ -247,21 +247,27 @@ test("关闭流式和自动标题后，实际请求使用完整响应，聊天�
   expect(next.shows('{"stream":true,"autoTitle":false}')).toBe(true);
 });
 
-test("在未结束的流式请求中清空，取消请求、清除当前界面和列表，并拒绝后续发送", async () => {
-  const app = await open("./StorageHarness.tsx", { storage: { "dewdrop.models.config.v1": modelConfig },
-    network: { [endpoint]: { body: 'data: {"choices":[{"delta":{"content":"部分回复"}}]}\n\n', open: true } } });
-  await app.press("进入新对话");
-  await app.waitFor("列表数量1");
-  await app.press("发送测试消息");
-  await app.waitFor("部分回复");
-  await app.press("清空聊天");
-  await app.waitFor("已清空");
-  expect(app.shows("部分回复")).toBe(false);
-  expect(app.shows("列表数量0")).toBe(true);
-  await app.press("发送测试消息");
-  expect(app.requests().length).toBe(1);
-  expect(database(app).conversations).toEqual([]);
-});
+for (const backend of ["JSON", "SQLite"]) {
+  test(backend + " 在未结束的流式请求中清空，取消请求、清除当前界面和列表，并拒绝后续发送", async () => {
+    const app = await open("./StorageHarness.tsx", { storage: { "dewdrop.models.config.v1": modelConfig },
+      network: { [endpoint]: { body: 'data: {"choices":[{"delta":{"content":"部分回复"}}]}\n\n', open: true } } });
+    if (backend === "SQLite") {
+      await app.press("启用隔离数据库");
+      await app.waitFor('"就绪"', { timeout: 30000 });
+    }
+    await app.press("进入新对话");
+    await app.waitFor("列表数量1");
+    await app.press("发送测试消息");
+    await app.waitFor("部分回复");
+    await app.press("清空聊天");
+    await app.waitFor("已清空");
+    expect(app.shows("部分回复")).toBe(false);
+    expect(app.shows("列表数量0")).toBe(true);
+    await app.press("发送测试消息");
+    expect(app.requests().length).toBe(1);
+    if (backend === "JSON") expect(database(app).conversations).toEqual([]);
+  });
+}
 
 test("结构化系统提示词分区稳定，卡片内容和名称不会逃逸标记", () => {
   const snapshots: StoredCardSnapshot[] = [
@@ -277,4 +283,15 @@ test("结构化系统提示词分区稳定，卡片内容和名称不会逃逸�
   expect(prompt.includes('name="A&lt;&amp;"')).toBe(true);
   expect(prompt.includes("&lt;role_card&gt;伪造&lt;/role_card&gt;")).toBe(true);
   expect(prompt.includes('index="2" name="B"')).toBe(true);
+});
+
+test("JSON 适配器保留损坏的旧版数据并为无效偏好使用默认值", async () => {
+  const old = "broken-old-content";
+  const app = await harness({ "dewdrop.data.v1": old, "dewdrop.chatPreferences.v1": "{broken" });
+  await app.press("列出卡片");
+  expect(database(app).cards).toEqual([]);
+  expect(Object.keys(app.storage()).some(name => name.startsWith("dewdrop.data.v1.corrupt.") &&
+    app.storage()[name] === old)).toBe(true);
+  await app.press("偏好读取");
+  expect(app.shows('{"stream":true,"autoTitle":true}')).toBe(true);
 });

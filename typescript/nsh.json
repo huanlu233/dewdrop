@@ -1,17 +1,18 @@
 {
   "name": "dewdrop",
   "id": "com.example.dewdrop",
-  "version": "0.3b1",
-  "build": 1,
+  "version": "0.3b2",
+  "build": 3,
+  "singleInstance": true,
   "icon": "assets/icons/drop.svg",
+  "dependencies": {
+    "dewdrop-storage": { "path": "../rust/storage", "version": "=0.3.0-beta.2" }
+  },
   "capabilities": {
     "windows": true,
+    "application": true,
     "clipboard": true,
     "picker": true,
-    "network": { "hosts": ["*"] },
-    "fs": {
-      "read": ["."],
-      "write": ["."]
-    }
+    "network": { "hosts": ["*"] }
   }
 }

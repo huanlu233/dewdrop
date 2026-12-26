@@ -1,7 +1,10 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { conversationUI } from "../shared/conversation";
-import { createChatUI } from "../shared/chatUI";
+import { initializeStorage } from "../shared/persistence/session";
+import { database } from "../shared/persistence/sqlite";
+import { openSqlite } from "../shared/persistence/migration";
+import { conversationUI } from "../shared/chat/conversation";
+import { createChatUI } from "../shared/chat/chatUI";
 import { completeConversationTurn, createConversation, deleteRepositoryCard, deleteConversation,
   exportRepositoryCard, getConversation, importRepositoryCard, listRepositoryCards, renameConversation,
   listConversations, saveRepositoryCard, updateConversationDraft, updateConversationModel,
@@ -109,6 +112,10 @@ function StorageHarness() {
       <Text>开启标题</Text>
     </Button>
     <Button accessibilityLabel="清空聊天" onPress={() => void run(clearAllConversations)}><Text>清空聊天</Text></Button>
+    <Button accessibilityLabel="启用隔离数据库" onPress={() => void run(async () => {
+      await initializeStorage(() => openSqlite(database("trial-" + crypto.randomUUID())));
+      return "就绪";
+    })}><Text>启用隔离数据库</Text></Button>
     <Button accessibilityLabel="进入新对话" onPress={() => void run(async () => {
       active.set(await createConversation());
       return "已进入";

@@ -1,11 +1,11 @@
 import { View, Text, signal, safeArea, keyboardFrame, windowSize } from "nsh";
 import { Button, Sheet } from "nsh/base";
 import { MobileSettings } from "./MobileSettings";
-import { conversationUI } from "../shared/conversation";
-import { ConversationNotice, ConversationTitle, Composer, Transcript, type ChatProps } from "../shared/ConversationParts";
-import { EffortTitle, EffortTrack, ModelButton, ModelOptions, ToolItems, ToolsButton } from "../shared/ConversationControls";
-import { getConversationExtensions } from "../shared/conversationExtensions";
-import { box, title } from "../shared/ChatFields";
+import { conversationUI } from "../shared/chat/conversation";
+import { ConversationNotice, ConversationTitle, Composer, Transcript, type ChatProps } from "../shared/chat/ConversationParts";
+import { EffortTitle, EffortTrack, ModelButton, ModelOptions, ToolItems, ToolsButton } from "../shared/chat/ConversationControls";
+import { getConversationExtensions } from "../shared/chat/conversationExtensions";
+import { box, title } from "../shared/chat/ChatFields";
 import { Icon } from "../shared/Icon";
 import type { StoredConversation } from "../shared/storage";
 import { C, center, focus, row } from "../shared/theme";

@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { getConversationExtensions, registerConversationExtension } from "../shared/conversationExtensions";
+import { getConversationExtensions, registerConversationExtension } from "../shared/chat/conversationExtensions";
 
 const time = "2026-12-20T08:00:00.000Z";
 const storage = {

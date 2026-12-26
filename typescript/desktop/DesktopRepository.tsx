@@ -1,11 +1,11 @@
 import { Scroll, Text, View, windowSize, type ViewStyle } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { Icon } from "../shared/Icon";
-import { box } from "../shared/ChatFields";
+import { box } from "../shared/chat/ChatFields";
 import { C, body, focus, row } from "../shared/theme";
-import { createRepositoryUI } from "../shared/repository";
+import { createRepositoryUI } from "../shared/repository/repository";
 import { CardDetail, CardTile, EmptyRepository, ImportForm, RepositoryHeader,
-  RepositoryNotice, RepositorySearch, RepositoryTabs } from "../shared/RepositoryParts";
+  RepositoryNotice, RepositorySearch, RepositoryTabs } from "../shared/repository/RepositoryParts";
 
 export function DesktopRepository(p: { onBack: () => void }) {
   const ui = createRepositoryUI();

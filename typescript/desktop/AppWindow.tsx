@@ -1,5 +1,5 @@
-import { Text, View, type JSX, type Size } from "nsh";
-import { currentWindow, isAvailable, Window, windowState, type ResizeEdge, type WindowControl } from "nsh/desktop";
+import { cleanup, Text, View, type JSX, type Size } from "nsh";
+import { Application, currentWindow, isAvailable, Window, windowState, type ResizeEdge, type WindowControl } from "nsh/desktop";
 import { Button, TitleBar, Tooltip } from "nsh/base";
 import { Icon } from "../shared/Icon";
 import { C, focus, row } from "../shared/theme";
@@ -50,6 +50,8 @@ type WindowProps = {
 
 export function AppWindow(p: WindowProps) {
   if (!isAvailable) return p.children;
+  // A second launch is forwarded to this instance. Focus also restores a minimized window.
+  cleanup(Application.on("reopen", () => Window.get("main")?.focus()));
   return <Window id="main" title={p.title} frame="none" resizable minimizable maximizable closable
     titleBar={{ style: "hidden", controls: "app", height: p.barHeight }}
     defaultSize={p.defaultSize} minSize={p.minSize} defaultPosition="center">

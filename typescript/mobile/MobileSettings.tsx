@@ -1,8 +1,8 @@
 import { Scroll, Text, View, safeArea } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../shared/Icon";
-import { SettingsBody, SettingsMenuButton, createSettingsUI, divider, headingStyle, settingCard } from "../shared/SettingsParts";
-import { getSettingsMenus } from "../shared/settingsRegistry";
+import { SettingsBody, SettingsMenuButton, createSettingsUI, divider, headingStyle, settingCard } from "../shared/settings/SettingsParts";
+import { getSettingsMenus } from "../shared/settings/settingsRegistry";
 import { C, body, center, focus } from "../shared/theme";
 
 export function MobileSettings(p: { models?: boolean; onBack: () => void }) {
