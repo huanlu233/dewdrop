@@ -1,6 +1,6 @@
 import { appInfo, signal, Text, View, type Component } from "nsh";
 import { Button } from "nsh/base";
-import { legacySource, Storage, storesBesideExecutable } from "../appStorage";
+import { legacySource, Storage, storesBesideExecutable } from "./appStorage";
 import { C, body, center, focus } from "../theme";
 import { jsonPersistence } from "./json";
 import { decodeSource, openSqlite } from "./migration";

@@ -1,9 +1,9 @@
 import { keyboardFrame, safeArea, Scroll, Text, View, windowSize } from "nsh";
 import { Button, Dialog, Input, Sheet, Slider } from "nsh/base";
-import { Icon, type IconName } from "./Icon";
-import { C, body, center, focus, mono, row } from "./theme";
+import { Icon, type IconName } from "../Icon";
+import { C, body, center, focus, mono, row } from "../theme";
 import { modelSettings, type ModelUI } from "./modelSettings";
-import type { ModelProviderSummary, UpstreamModel } from "./modelApi";
+import type { ModelProviderSummary, UpstreamModel } from "../modelApi";
 
 const box = { borderWidth: 1, borderColor: C.line, borderRadius: 12, backgroundColor: C.paper } as const;
 const caption = { ...body, color: C.muted, fontSize: 12, lineHeight: 18 };

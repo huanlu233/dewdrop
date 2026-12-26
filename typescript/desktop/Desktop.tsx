@@ -9,7 +9,7 @@ import { Icon, type IconName } from "../shared/Icon";
 import { C, row, center, focus, body, mono } from "../shared/theme";
 import { DesktopConversation } from "./DesktopConversation";
 import type { StoredConversation } from "../shared/storage";
-import { createChatUI } from "../shared/chatUI";
+import { createChatUI } from "../shared/chat/chatUI";
 import { createWelcome, Welcome } from "../shared/Welcome";
 
 const barHeight = 36;

@@ -1,9 +1,9 @@
 import { Text, View } from "nsh";
 import { Button, Input, Select } from "nsh/base";
-import { Icon, type IconName } from "./Icon";
-import { box, caption, label, title } from "./ChatFields";
-import { categories } from "./newChat";
-import { body, C, center, focus, mono, row } from "./theme";
+import { Icon, type IconName } from "../Icon";
+import { box, caption, label, title } from "../chat/ChatFields";
+import { categories } from "../chat/newChat";
+import { body, C, center, focus, mono, row } from "../theme";
 import type { RepositoryCard, RepositoryUI } from "./repository";
 
 type Props = { ui: RepositoryUI; mobile?: boolean };

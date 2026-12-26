@@ -1,8 +1,8 @@
 # Run on an interactive Windows desktop. Only extracted copies with isolated IDs are launched.
 param(
     [switch]$Standard,
-    [ValidateSet('pkg-desktop','pkg-mobile-preview')]
-    [string[]]$Packages = @('pkg-desktop','pkg-mobile-preview')
+    [ValidateSet('desktop','mobile-preview')]
+    [string[]]$Packages = @('desktop','mobile-preview')
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
@@ -13,7 +13,7 @@ function Find-DewdropControl($window, [string]$label) {
     $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
-function Wait-DewdropWindow($process) {
+function Wait-DewdropWindow($process, [string]$label = '新建对话') {
     $deadline = [datetime]::UtcNow.AddSeconds(45)
     do {
         Start-Sleep -Milliseconds 100
@@ -21,9 +21,9 @@ function Wait-DewdropWindow($process) {
         if ($process.HasExited) { throw "Process exited during startup ($($process.ExitCode))" }
         if ($process.MainWindowHandle -eq 0) { continue }
         $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-        if ($window -and (Find-DewdropControl $window '新建对话')) { return $window }
+        if ($window -and (Find-DewdropControl $window $label)) { return $window }
     } while ([datetime]::UtcNow -lt $deadline)
-    throw "No usable main window for process $($process.Id)"
+    throw "Timed out waiting for '$label' in process $($process.Id)"
 }
 
 function Wait-DewdropExit($process, [string]$action) {
@@ -55,10 +55,13 @@ function Test-DewdropReopen($window, $launch) {
 }
 
 $project = Split-Path -Parent $PSScriptRoot
-$work = New-Item -ItemType Directory -Path (Join-Path $project ('target/verify-' + [guid]::NewGuid().ToString('N')))
+$manifest = Get-Content "$project/typescript/nsh.json" -Raw | ConvertFrom-Json
+$output = if ($Standard) { "$project/build/output" } else { "$project/build/output/rehearsal" }
+$tests = [IO.Directory]::CreateDirectory("$project/build/tests").FullName
+$work = New-Item -ItemType Directory -Path (Join-Path $tests ('verify-' + [guid]::NewGuid().ToString('N')))
 foreach ($name in $Packages) {
     $suffix = if ($Standard) { '' } else { '-rehearsal' }
-    $zip = Join-Path $project "target/$name$suffix/dewdrop.zip"
+    $zip = Join-Path $output "$name.zip"
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     $required = @('dewdrop/dewdrop.exe','dewdrop/nsh/app.json','dewdrop/nsh/capabilities.json',
         'dewdrop/nsh/icon.ico','dewdrop/nsh/bundle.nshc')
@@ -79,12 +82,17 @@ foreach ($name in $Packages) {
     $sidecar = Join-Path $app 'dewdrop-data.json'
     $backup = Join-Path $app 'dewdrop.recovery.json'
     $info = Get-Content "$app/nsh/app.json" -Raw | ConvertFrom-Json
-    $expectedId = 'com.example.dewdrop'
-    if ($name -eq 'pkg-mobile-preview') { $expectedId += '.mobilepreview' }
+    $expectedId = $manifest.id
+    if ($name -eq 'mobile-preview') { $expectedId += '.mobilepreview' }
     if (!$Standard) { $expectedId += '.rehearsal' }
-    if ($info.id -cne $expectedId) { throw "Unexpected package ID for $name" }
-    if ((Get-FileHash $exe).Hash -ne (Get-FileHash "$project/../rust/windows/target/release/dewdrop.exe").Hash) {
-        throw 'Wrong native host'
+    if ($info.id -cne $expectedId -or $info.version -cne $manifest.version -or !$info.singleInstance) {
+        throw "Unexpected package ID, version or single-instance setting for $name"
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $app -Recurse -File) {
+        $relative = [IO.Path]::GetRelativePath($app, $file.FullName)
+        if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath "$output/$name/$relative").Hash) {
+            throw "Installed $relative differs from the original NSH package"
+        }
     }
     # Never forward a test launch to the user's running instance. Preserve the migration switch.
     $info.id = 'com.example.dewdrop.test' + [guid]::NewGuid().ToString('N')
@@ -105,15 +113,26 @@ foreach ($name in $Packages) {
                 Test-DewdropReopen $window $launch
                 $close = Find-DewdropControl $window '关闭'
                 $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-            } elseif (!$process.CloseMainWindow()) {
-                throw 'System close request failed'
+            } else {
+                foreach ($label in '设置','关于 Dewdrop') {
+                    $window = Wait-DewdropWindow $process $label
+                    $button = Find-DewdropControl $window $label
+                    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                }
+                $null = Wait-DewdropWindow $process '当前版本'
+                $null = Wait-DewdropWindow $process ("v" + $manifest.version)
+                if (!$process.CloseMainWindow()) { throw 'System close request failed' }
             }
             Wait-DewdropExit $process "Close on pass $pass"
         } finally {
             # Only clean up failed runs. A forced termination must never count as a pass.
             if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
         }
-        if (Test-Path (Join-Path $work.FullName 'dewdrop.sqlite3')) { throw 'Database in working directory' }
+        foreach ($location in $work.FullName, "$app/nsh") {
+            if ((Test-Path "$location/dewdrop.sqlite3") -or (Test-Path "$location/dewdrop-data.json")) {
+                throw "Portable data written to $location instead of the executable directory"
+            }
+        }
         if ($Standard) {
             if ((Test-Path $db) -or (Test-Path "$app/dewdrop.active")) { throw 'Unexpected migration' }
             if ([IO.File]::ReadAllText($sidecar) -cne $raw) { throw 'Restart changed the portable data' }
@@ -130,5 +149,29 @@ foreach ($name in $Packages) {
             Rename-Item -LiteralPath "$app/dewdrop.active" -NewName 'first-pass.active'
         } elseif ((Get-FileHash $db).Hash -ne $hash) { throw 'Restart modified database' }
     }
-    Write-Output "$name$suffix ZIP, storage, single-instance restore, close and restart OK in $app"
+    if ($Standard) {
+        # Exercise an actual write via the official runner, then verify its on-disk location.
+        [IO.File]::WriteAllText($sidecar, '{}')
+        $process = Start-Process @launch
+        try {
+            foreach ($step in '欢迎使用 Dewdrop','从仓库管理卡片','对话彼此独立','连接模型服务') {
+                $window = Wait-DewdropWindow $process $step
+                $label = if ($step -eq '连接模型服务') { '跳过模型配置' } else { '下一步' }
+                $button = Find-DewdropControl $window $label
+                $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            }
+            $null = Wait-DewdropWindow $process
+            if (!$process.CloseMainWindow()) { throw 'Closing welcome window failed' }
+            Wait-DewdropExit $process 'Saving welcome state'
+        } finally {
+            if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
+        }
+        $saved = Get-Content -LiteralPath $sidecar -Raw | ConvertFrom-Json
+        if ($saved.'dewdrop.welcome.v1' -cne 'done') { throw 'Welcome state missing beside the executable' }
+    }
+    Write-Output "$name$suffix ZIP, storage, single-instance restore, close and restart OK"
+}
+# Keep failed cases for diagnosis, clean only this run's successful test copy.
+if ($work.Parent.FullName -eq $tests -and $work.Name -match '^verify-[0-9a-f]{32}$') {
+    Remove-Item -LiteralPath $work.FullName -Recurse -Force
 }

@@ -1,6 +1,6 @@
 import { mount, signal, Text, View, Storage } from "nsh";
 import { Button } from "nsh/base";
-import { legacySource } from "../shared/appStorage";
+import { legacySource } from "../shared/persistence/appStorage";
 import { database } from "../shared/persistence/sqlite";
 import { openSqlite } from "../shared/persistence/migration";
 import { finishWelcome, hasWelcomed, initializeStorage, serialized } from "../shared/persistence/session";

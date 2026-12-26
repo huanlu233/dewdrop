@@ -1,6 +1,6 @@
 import type { Persistence } from "./types";
 import { jsonPersistence } from "./json";
-import { Storage, storesBesideExecutable } from "../appStorage";
+import { Storage, storesBesideExecutable } from "./appStorage";
 
 let current: Persistence | undefined = jsonPersistence(Storage);
 let queue = Promise.resolve();

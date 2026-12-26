@@ -1,7 +1,7 @@
 import { Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { Icon } from "./Icon";
-import { C, body, center, focus, row } from "./theme";
+import { Icon } from "../Icon";
+import { C, body, center, focus, row } from "../theme";
 import { getSettingsMenus, type SettingsPage, type SettingsNodeDefinition } from "./settingsRegistry";
 
 export type SettingsUI = ReturnType<typeof createSettingsUI>;

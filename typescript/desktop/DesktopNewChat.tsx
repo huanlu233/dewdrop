@@ -2,8 +2,8 @@ import { Scroll, Text, View, windowSize } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { Icon } from "../shared/Icon";
 import { body, C, focus, row } from "../shared/theme";
-import { categories, createNewChatUI } from "../shared/newChat";
-import { box, GroupHeading, ChatHeading, ChooseButton, NameField, PackageField, StartButton, title } from "../shared/ChatFields";
+import { categories, createNewChatUI } from "../shared/chat/newChat";
+import { box, GroupHeading, ChatHeading, ChooseButton, NameField, PackageField, StartButton, title } from "../shared/chat/ChatFields";
 import { listHeight, NoMatches, pickerBarsHeight, PickerCard, PickerFooter, pickerGap, PickerHeader, PickerSearch } from "../shared/PickerParts";
 
 export function DesktopNewChat(p: { onBack: () => void; onStart: Parameters<typeof createNewChatUI>[0] }) {

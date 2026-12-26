@@ -1,5 +1,7 @@
 .nsh/
 target/
+/build/
+/local-data/
 dewdrop-data.json*
 dewdrop.sqlite3*
 dewdrop.migrating*
@@ -7,3 +9,5 @@ dewdrop.recovery*
 dewdrop.active*
 .env
 .env.*
+README.md
+docs

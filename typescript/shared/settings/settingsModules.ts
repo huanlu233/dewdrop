@@ -1,6 +1,6 @@
 import { registerSettingsMenu, registerSettingsPage } from "./settingsRegistry";
 import { ModelSettingsPage } from "./ModelSettingsPage";
-import { loadModelProviders } from "./modelApi";
+import { loadModelProviders } from "../modelApi";
 import { AboutSettingsPage, version } from "./AboutSettingsPage";
 import { ChatSettingsPage, DataSettingsPage } from "./PreferencePages";
 export { registerSettingsMenu, registerSettingsPage };

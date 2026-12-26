@@ -3,8 +3,8 @@ import { Button } from "nsh/base";
 import { box, label, title } from "./ChatFields";
 import { getConversationExtensions } from "./conversationExtensions";
 import { small, type ChatProps } from "./ConversationParts";
-import { Icon } from "./Icon";
-import { body, C, center, focus, mono, row } from "./theme";
+import { Icon } from "../Icon";
+import { body, C, center, focus, mono, row } from "../theme";
 
 const levels = [
   { value: "off", label: "关", description: "关闭思考" },

@@ -1,5 +1,5 @@
 import { signal, type Component } from "nsh";
-import type { IconName } from "./Icon";
+import type { IconName } from "../Icon";
 
 export type SettingsPage = Component<{ mobile?: boolean }>;
 export type SettingsPageModule = SettingsPage | { default: SettingsPage };

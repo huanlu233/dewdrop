@@ -1,8 +1,8 @@
 import { Text, View } from "nsh";
 import { Button, Input, Select } from "nsh/base";
-import { Icon } from "./Icon";
+import { Icon } from "../Icon";
 import { type NewChatUI } from "./newChat";
-import { body, C, center, focus, row } from "./theme";
+import { body, C, center, focus, row } from "../theme";
 
 type FieldProps = { ui: NewChatUI };
 export const label = { ...body, color: C.ink, lineHeight: 18, fontWeight: 500 } as const;

@@ -1,6 +1,6 @@
 import { signal } from "nsh";
-import { loadModelProviders } from "./modelApi";
-import type { StoredConversation } from "./storage";
+import { loadModelProviders } from "../modelApi";
+import type { StoredConversation } from "../storage";
 
 export function modelChoices() {
   const items = signal<{ value: string; title: string; profile: string; name: string; model: string; context?: number }[]>([]);

@@ -1,4 +1,4 @@
-import { normalizeBaseUrl, validateLimits, validLimit } from "../modelValidation";
+import { normalizeBaseUrl, validateLimits, validLimit } from "../settings/modelValidation";
 import type { ModelData, ModelStore, PersistedSecret, PersistedSecrets } from "./types";
 
 export const modelKeys = {

@@ -1,6 +1,6 @@
 import { signal } from "nsh";
-import type { IconName } from "./Icon";
-import type { StoredConversation } from "./storage";
+import type { IconName } from "../Icon";
+import type { StoredConversation } from "../storage";
 
 export type ConversationExtension = {
   id: string;

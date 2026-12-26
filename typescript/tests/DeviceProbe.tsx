@@ -1,10 +1,9 @@
 import { appInfo, mount, platform, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Application } from "nsh/desktop";
-import { writeFile } from "fs/promises";
 import process from "process";
 import { readDocument, saveDocument } from "../shared/persistence/documents";
-import { legacySource, storesBesideExecutable } from "../shared/appStorage";
+import { legacySource, storesBesideExecutable } from "../shared/persistence/appStorage";
 import { initializeStorage, serialized } from "../shared/persistence/session";
 import { database } from "../shared/persistence/sqlite";
 import { openSqlite } from "../shared/persistence/migration";
@@ -51,20 +50,17 @@ async function checkDatabase() {
 
 function Probe() {
   const status = signal("START");
-  async function report(result: string) {
-    status.set(result);
-    if (desktop) await writeFile("probe.txt", result);
-  }
+  const report = status.set;
   async function testSave() {
-    await report(await saveDocument(sample) ? "SAVE_OK" : "CANCELLED");
+    report(await saveDocument(sample) ? "SAVE_OK" : "CANCELLED");
   }
   async function testRead() {
-    await report(await readDocument() === sample ? "READ_OK" : "READ_FAILED");
+    report(await readDocument() === sample ? "READ_OK" : "READ_FAILED");
   }
-  function failed(error: unknown) { void report("FAILED " + String(error)); }
+  function failed(error: unknown) { report("FAILED " + String(error)); }
   async function run() {
     if (!appInfo().id?.endsWith(".storageprobe")) throw new Error("使用独立测试应用 ID");
-    await report(await checkDatabase());
+    report(await checkDatabase());
     if (desktop && Application.launch().args.includes("--save")) await testSave();
     if (desktop && Application.launch().args.includes("--read")) await testRead();
   }

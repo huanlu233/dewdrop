@@ -1,4 +1,4 @@
-import type { KeyValueStorage } from "../appStorage";
+import type { KeyValueStorage } from "./appStorage";
 import { copyConversation, id, isCategory, now, validCard, validConversation } from "./records";
 import { changedChat, type Persistence, type StoredCard, type StoredConversation, type ChatPreferences } from "./types";
 import { parseModels, modelKeys } from "./models";

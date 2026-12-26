@@ -1,4 +1,4 @@
-import { legacySource, parseSidecar } from "../appStorage";
+import { legacySource, parseSidecar } from "./appStorage";
 import { isDatabaseEnvelope, key, legacyKey, migrateLegacy, preferencesKey, welcomeKey, withoutLegacyChats } from "./json";
 import { modelKeys, parseModels, verifyCredentials } from "./models";
 import { copyConversation, validCard, validConversation } from "./records";

@@ -1,7 +1,7 @@
 import { serialized } from "./persistence/session";
 import { decrypt, encrypt } from "./persistence/models";
-import { normalizeBaseUrl, validateLimits, validLimit } from "./modelValidation";
-export { normalizeBaseUrl } from "./modelValidation";
+import { normalizeBaseUrl, validateLimits, validLimit } from "./settings/modelValidation";
+export { normalizeBaseUrl } from "./settings/modelValidation";
 import type { ModelProvider, ModelProviderSummary, PersistedProvider, UpstreamModel } from "./persistence/types";
 export type { ModelProvider, ModelProviderSummary, ModelLimits, UpstreamModel } from "./persistence/types";
 

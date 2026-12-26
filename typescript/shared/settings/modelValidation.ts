@@ -1,4 +1,4 @@
-import type { ModelLimits } from "./persistence/types";
+import type { ModelLimits } from "../persistence/types";
 
 export function normalizeBaseUrl(value: string) {
   let url: URL;

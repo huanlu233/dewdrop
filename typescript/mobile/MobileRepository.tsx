@@ -1,11 +1,11 @@
 import { keyboardFrame, safeArea, Scroll, View, windowSize } from "nsh";
 import { Button, Sheet } from "nsh/base";
 import { Icon } from "../shared/Icon";
-import { box } from "../shared/ChatFields";
+import { box } from "../shared/chat/ChatFields";
 import { C, center, focus } from "../shared/theme";
-import { createRepositoryUI } from "../shared/repository";
+import { createRepositoryUI } from "../shared/repository/repository";
 import { CardDetail, CardTile, EmptyRepository, ImportForm, RepositoryHeader,
-  RepositoryNotice, RepositorySearch, RepositoryTabs } from "../shared/RepositoryParts";
+  RepositoryNotice, RepositorySearch, RepositoryTabs } from "../shared/repository/RepositoryParts";
 
 export function MobileRepository(p: { onBack: () => void }) {
   const ui = createRepositoryUI();

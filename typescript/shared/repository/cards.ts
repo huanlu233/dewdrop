@@ -1,4 +1,4 @@
-import { cardCategories, type CardCategory, type StoredCard } from "./storage";
+import { cardCategories, type CardCategory, type StoredCard } from "../storage";
 
 export function shortDate(iso: string) {
   const d = new Date(iso);

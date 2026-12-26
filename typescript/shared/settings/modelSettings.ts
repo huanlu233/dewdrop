@@ -1,7 +1,7 @@
 import { signal } from "nsh";
 import { discoverModelDetails, getModelProvider, loadModelProviders, normalizeBaseUrl,
   removeModelProvider, saveModelProviders, setActiveModel, type ModelProviderSummary,
-  type UpstreamModel } from "./modelApi";
+  type UpstreamModel } from "../modelApi";
 
 type Draft = UpstreamModel & { context: string; maxTokens: string };
 const draftOf = (model: UpstreamModel): Draft => ({ ...model, context: String(model.upstreamContext ?? ""),

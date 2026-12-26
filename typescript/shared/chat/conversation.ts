@@ -1,9 +1,9 @@
 import { cleanup, signal } from "nsh";
-import { completeChat, getModelProvider, type ChatCompletionMessage } from "./modelApi";
+import { completeChat, getModelProvider, type ChatCompletionMessage } from "../modelApi";
 import { modelChoices } from "./modelChoice";
 import { completeConversationTurn, conversationSystemPrompt, updateConversationDraft, getChatPreferences,
   updateChatPreferences, updateConversationModel, renameConversation, onConversationsCleared,
-  type StoredConversation } from "./storage";
+  type StoredConversation } from "../storage";
 
 function firstTitle(question: string, answer: string) {
   const part = (s: string) => Array.from(s.trim().split(/[。！？!?\n]/)[0].trim() || s.trim()).slice(0, 10).join("");

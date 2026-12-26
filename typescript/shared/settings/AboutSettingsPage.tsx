@@ -1,9 +1,10 @@
 import { appInfo, Text, View } from "nsh";
-import { storageLocation } from "./persistence/session";
-import { body, mono, row } from "./theme";
+import { storageLocation } from "../persistence/session";
+import { body, mono, row } from "../theme";
 import { divider, labelStyle, settingCard } from "./SettingsParts";
 
-export const version = "v" + (appInfo().version || "0.3b1");
+const release = appInfo().version;
+export const version = release ? "v" + release : "开发版";
 
 export function AboutSettingsPage(p: { mobile?: boolean }) {
   const line = { ...row, justifyContent: "space-between", gap: p.mobile ? 8 : 16, padding: 16 } as const;

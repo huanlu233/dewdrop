@@ -19,7 +19,8 @@ export function database(scope: string) {
       const raw = await DewdropDatabase.run(scope, JSON.stringify({ action, ...details }));
       return JSON.parse(raw) as T;
     } catch (e) {
-      const step: Record<string, string> = { status: "检查目录", check: "校验数据库", backup: "保留原始副本",
+      const step: Record<string, string> = { readLegacy: "读取便携数据", writeLegacy: "保存便携数据",
+        status: "检查目录", check: "校验数据库", backup: "保留原始副本",
         recovery: "读取迁移副本", stage: "导入临时库", publish: "切换数据库", read: "读取数据库",
         write: "提交更改", clear: "清空对话" };
       throw new Error((step[action] ?? "操作数据库") + "失败 · " + (e instanceof Error ? e.message : "请检查存储权限"));
@@ -27,6 +28,8 @@ export function database(scope: string) {
   }
 
   return {
+    readLegacy: () => call<string | null>("readLegacy"),
+    writeLegacy: (raw: string) => call<void>("writeLegacy", { raw }),
     status: () => call<Status>("status"),
     check: () => call<void>("check"),
     backup: (raw: string) => call<string>("backup", { raw }),

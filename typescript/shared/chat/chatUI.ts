@@ -1,7 +1,7 @@
 import { cleanup, signal } from "nsh";
 import { listConversations, deleteConversations, renameConversation, setConversationsArchived, onConversationsCleared,
-  type StoredConversation } from "./storage";
-import { shortDate } from "./cards";
+  type StoredConversation } from "../storage";
+import { shortDate } from "../repository/cards";
 
 export function createChatUI(onOpen: (chat: StoredConversation) => void) {
   const query = signal("");

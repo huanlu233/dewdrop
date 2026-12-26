@@ -1,6 +1,6 @@
 import { Picker, signal, cleanup } from "nsh";
-import { cardCategories, createConversation, listRepositoryCards, type StoredConversation } from "./storage";
-import { displayCard, parseCard, type CardInput } from "./cards";
+import { cardCategories, createConversation, listRepositoryCards, type StoredConversation } from "../storage";
+import { displayCard, parseCard, type CardInput } from "../repository/cards";
 import { modelChoices } from "./modelChoice";
 
 export const categories = cardCategories;

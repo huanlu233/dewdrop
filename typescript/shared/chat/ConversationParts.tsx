@@ -2,8 +2,8 @@ import { Clipboard, Scroll, signal, Text, View, windowSize, type JSX, type Scrol
 import { Button, Dialog, Input } from "nsh/base";
 import { box, caption, label, title } from "./ChatFields";
 import type { ConversationUI } from "./conversation";
-import { Icon } from "./Icon";
-import { C, row, center, focus, body, mono } from "./theme";
+import { Icon } from "../Icon";
+import { C, row, center, focus, body, mono } from "../theme";
 
 export type ChatProps = { ui: ConversationUI; mobile?: boolean };
 export const small = { ...caption, fontWeight: 500, color: C.secondary } as const;

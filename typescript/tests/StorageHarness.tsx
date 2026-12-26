@@ -3,8 +3,8 @@ import { Button } from "nsh/base";
 import { initializeStorage } from "../shared/persistence/session";
 import { database } from "../shared/persistence/sqlite";
 import { openSqlite } from "../shared/persistence/migration";
-import { conversationUI } from "../shared/conversation";
-import { createChatUI } from "../shared/chatUI";
+import { conversationUI } from "../shared/chat/conversation";
+import { createChatUI } from "../shared/chat/chatUI";
 import { completeConversationTurn, createConversation, deleteRepositoryCard, deleteConversation,
   exportRepositoryCard, getConversation, importRepositoryCard, listRepositoryCards, renameConversation,
   listConversations, saveRepositoryCard, updateConversationDraft, updateConversationModel,

@@ -1,9 +1,9 @@
 import { signal, Text, View, type JSX } from "nsh";
 import { Button, Switch } from "nsh/base";
-import { clearAllConversations, getChatPreferences, updateChatPreferences, type ChatPreferences } from "./storage";
-import { usesSqlite } from "./persistence/session";
+import { clearAllConversations, getChatPreferences, updateChatPreferences, type ChatPreferences } from "../storage";
+import { usesSqlite } from "../persistence/session";
 import { divider, labelStyle, settingCard } from "./SettingsParts";
-import { C, body, center, focus, row } from "./theme";
+import { C, body, center, focus, row } from "../theme";
 
 function PreferenceRow(p: { title: string; detail: string; divided?: boolean; children: JSX.Element }) {
   return <View style={{ ...row, padding: 16, gap: 16, ...(p.divided ? divider : {}) }}>

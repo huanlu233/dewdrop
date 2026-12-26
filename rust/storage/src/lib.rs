@@ -21,6 +21,7 @@ const DB: &str = "dewdrop.sqlite3";
 const STAGE: &str = "dewdrop.migrating";
 const BACKUP: &str = "dewdrop.recovery.json";
 const MARKER: &str = "dewdrop.active";
+const LEGACY: &str = "dewdrop-data.json";
 
 fn sql_error(error: rusqlite::Error) -> &'static str {
     // Only codes are safe to report. The SQLite message could contain input or a path.
@@ -138,6 +139,10 @@ fn backup_time(path: &Path) -> Result<Value> {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 enum Request {
+    ReadLegacy,
+    WriteLegacy {
+        raw: String,
+    },
     Status,
     Check,
     Backup {
@@ -180,6 +185,17 @@ fn run(root: &Path, request: Request) -> Result<Value> {
     let backup = root.join(BACKUP);
     let switched = exists(&path)? || exists(&marker)?;
     match request {
+        // The official NSH runner resolves JS paths inside nsh/. Keep the portable
+        // file beside the executable, using the same fixed root as SQLite.
+        Request::ReadLegacy => match fs::read_to_string(root.join(LEGACY)) {
+            Ok(raw) => Ok(Value::String(raw)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+            Err(_) => Err(IO_ERROR),
+        },
+        Request::WriteLegacy { raw } => {
+            durable(&root.join(LEGACY), raw.as_bytes())?;
+            Ok(Value::Null)
+        }
         Request::Status => Ok(json!({"active":switched,"backupTime":backup_time(&backup)?})),
         Request::Check => {
             let db = live(&path)?;

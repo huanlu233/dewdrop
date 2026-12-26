@@ -1,5 +1,5 @@
 import { appInfo, platform, Storage as DeviceStorage } from "nsh";
-import { exists, readFile, rename, writeFile } from "fs/promises";
+import { database } from "./sqlite";
 
 export type KeyValueStorage = {
   getItem(key: string): Promise<string | null>;
@@ -9,14 +9,10 @@ export type KeyValueStorage = {
   clear(): Promise<void>;
 };
 
-export type SidecarFiles = {
-  exists(path: string): Promise<boolean>;
-  readFile(path: string, encoding: "utf8"): Promise<string>;
-  writeFile(path: string, content: string): Promise<void>;
-  rename(from: string, to: string): Promise<void>;
+export type Sidecar = {
+  readLegacy(): Promise<string | null>;
+  writeLegacy(raw: string): Promise<void>;
 };
-
-const fileName = "dewdrop-data.json";
 
 export function parseSidecar(raw: string): Map<string, string> {
   let value: unknown;
@@ -32,8 +28,8 @@ export function parseSidecar(raw: string): Map<string, string> {
   return new Map(entries as [string, string][]);
 }
 
-export function createKeyValueStorage(legacy: KeyValueStorage, files: SidecarFiles,
-  besideExecutable: boolean, path = fileName): KeyValueStorage {
+export function createKeyValueStorage(legacy: KeyValueStorage, files: Sidecar,
+  besideExecutable: boolean): KeyValueStorage {
   const values = new Map<string, string>();
   let initialized = false;
   let queue: Promise<unknown> = Promise.resolve();
@@ -45,19 +41,17 @@ export function createKeyValueStorage(legacy: KeyValueStorage, files: SidecarFil
   }
 
   async function save(next: Map<string, string>) {
-    const json = JSON.stringify(Object.fromEntries(next));
-    const temporaryFileName = path + ".tmp";
-    await files.writeFile(temporaryFileName, json);
-    await files.rename(temporaryFileName, path);
+    await files.writeLegacy(JSON.stringify(Object.fromEntries(next)));
     values.clear();
     for (const [key, value] of next) values.set(key, value);
   }
 
   async function initialize() {
     if (!besideExecutable || initialized) return;
-    if (await files.exists(path)) {
+    const raw = await files.readLegacy();
+    if (raw !== null) {
       values.clear();
-      for (const [key, value] of parseSidecar(await files.readFile(path, "utf8"))) values.set(key, value);
+      for (const [key, value] of parseSidecar(raw)) values.set(key, value);
     } else {
       const migrated = new Map<string, string>();
       for (const key of await legacy.keys()) {
@@ -109,15 +103,16 @@ export function createKeyValueStorage(legacy: KeyValueStorage, files: SidecarFil
 }
 
 export const storesBesideExecutable = platform.os === "windows" && appInfo().development === false;
-const files = { exists, readFile, writeFile, rename };
+const files = database("portable");
 export const Storage = createKeyValueStorage(DeviceStorage, files, storesBesideExecutable);
 
 // Snapshot before createKeyValueStorage can initialize, normalize, or remove any source keys.
-export function legacySource(device: KeyValueStorage = DeviceStorage, sidecar: SidecarFiles = files,
+export function legacySource(device: KeyValueStorage = DeviceStorage, sidecar: Sidecar = files,
   portable = storesBesideExecutable) {
   return {
     async snapshot() {
-      if (portable && await sidecar.exists(fileName)) return sidecar.readFile(fileName, "utf8");
+      const raw = portable ? await sidecar.readLegacy() : null;
+      if (raw !== null) return raw;
       const entries: [string, string][] = [];
       for (const key of (await device.keys()).sort()) {
         if (!key.startsWith("dewdrop.")) continue;
@@ -128,9 +123,10 @@ export function legacySource(device: KeyValueStorage = DeviceStorage, sidecar: S
     },
     async clearCopies(original: string, redact: (name: string, value: string) => string) {
       const entries = parseSidecar(original);
-      if (portable && await sidecar.exists(fileName)) {
+      const raw = portable ? await sidecar.readLegacy() : null;
+      if (raw !== null) {
         // A different portable file might have been copied beside the EXE since migration.
-        if (await sidecar.readFile(fileName, "utf8") !== original) return;
+        if (raw !== original) return;
         let changed = false;
         for (const [name, value] of entries) {
           const next = redact(name, value);
@@ -138,10 +134,7 @@ export function legacySource(device: KeyValueStorage = DeviceStorage, sidecar: S
           entries.set(name, next);
           changed = true;
         }
-        if (changed) {
-          await sidecar.writeFile(fileName + ".tmp", JSON.stringify(Object.fromEntries(entries)));
-          await sidecar.rename(fileName + ".tmp", fileName);
-        }
+        if (changed) await sidecar.writeLegacy(JSON.stringify(Object.fromEntries(entries)));
         return;
       }
       // Only clear the values that actually participated. A retry can finish a partial cleanup.

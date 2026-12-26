@@ -1,6 +1,6 @@
 import { cleanup, Clipboard, Picker, signal } from "nsh";
 import { getRepositoryCard, deleteRepositoryCard, exportRepositoryCard, listRepositoryCards, saveRepositoryCard,
-  type CardCategory, type StoredCard } from "./storage";
+  type CardCategory, type StoredCard } from "../storage";
 import { displayCard, readCard } from "./cards";
 
 export type RepositoryCard = StoredCard & { date: string };

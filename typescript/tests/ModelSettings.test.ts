@@ -84,7 +84,7 @@ test("关于页显示版本与数据说明", async () => {
   await app.press("关于 Dewdrop");
   await app.waitFor("极简卡片式角色与世界观对话工作台。");
   expect(app.shows("当前版本")).toBe(true);
-  expect(app.shows("v0.3b1")).toBe(true);
+  expect(app.shows("v0.3b2")).toBe(true);
   expect(app.shows("数据保存方式")).toBe(true);
 });
 

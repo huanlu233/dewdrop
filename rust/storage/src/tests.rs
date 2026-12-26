@@ -5,6 +5,24 @@ fn request(dir: &TempDir, request: Value) -> Result<Value> {
     run(dir.path(), serde_json::from_value(request).unwrap())
 }
 
+#[test]
+fn portable_json_preserves_exact_text_and_survives_failed_replacement() {
+    let dir = tempdir().unwrap();
+    let read = || request(&dir, json!({"action":"readLegacy"}));
+    let write = |raw: &str| request(&dir, json!({"action":"writeLegacy","raw":raw}));
+    assert_eq!(read().unwrap(), Value::Null);
+    write("{}").unwrap();
+    let original = " { \"draft\": \"草稿\" }\n";
+    write(original).unwrap();
+    assert_eq!(read().unwrap(), original);
+    fs::create_dir(dir.path().join("dewdrop-data.json.tmp")).unwrap();
+    assert!(write("{}").is_err());
+    assert_eq!(read().unwrap(), original);
+    assert!(!dir.path().join(DB).exists());
+    fs::write(dir.path().join(LEGACY), [0xff]).unwrap();
+    assert!(read().is_err());
+}
+
 fn stage(dir: &TempDir) {
     request(
         dir,
