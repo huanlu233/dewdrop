@@ -8,10 +8,12 @@ publish = false
 
 [dependencies]
 nsh-core = "=0.11.0"
-# The upstream "nsh" feature binds to 0.8.1. Use its database API with our 0.11 binding.
-nsh-sqlite = { version = "=0.1.0", default-features = false, features = ["sqlite"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+nsh-platform-android = { version = "=0.11.0", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

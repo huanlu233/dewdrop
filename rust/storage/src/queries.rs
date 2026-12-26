@@ -1,5 +1,8 @@
 use crate::{Result, sql_error};
-use nsh_sqlite::{Database, SqlStatement, SqlValue};
+use rusqlite::{
+    Connection, params_from_iter,
+    types::{Value as SqlValue, ValueRef},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -11,25 +14,32 @@ pub(crate) struct Operation(String, Vec<Value>);
 fn bind(value: &Value) -> Result<SqlValue> {
     match value {
         Value::Null => Ok(SqlValue::Null),
-        Value::String(s) => Ok(s.as_str().into()),
-        Value::Bool(b) => Ok((*b).into()),
-        Value::Number(n) if n.is_i64() => Ok(n.as_i64().unwrap().into()),
+        Value::String(s) => Ok(SqlValue::Text(s.clone())),
+        Value::Bool(b) => Ok(SqlValue::Integer(i64::from(*b))),
+        Value::Number(n) => n.as_i64().map(SqlValue::Integer).ok_or("无效的数据库整数"),
         _ => Err("无效的数据库参数"),
     }
 }
 
-fn column(value: SqlValue) -> Result<Value> {
+fn params(args: &[Value]) -> Result<Vec<SqlValue>> {
+    args.iter().map(bind).collect()
+}
+
+fn column(value: ValueRef<'_>) -> Result<Value> {
     Ok(match value {
-        SqlValue::Null => Value::Null,
-        SqlValue::Bool(v) => json!(v),
-        SqlValue::Integer(v) => json!(v),
-        SqlValue::Text(v) => Value::String(v),
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(v) => json!(v),
+        ValueRef::Text(v) => Value::String(
+            std::str::from_utf8(v)
+                .map_err(|_| "无效的 UTF-8 数据")?
+                .into(),
+        ),
         _ => return Err("数据库字段类型错误"),
     })
 }
 
-fn statement(Operation(name, args): &Operation) -> Result<SqlStatement> {
-    let sql = match name.as_str() {
+fn statement(name: &str) -> Result<&'static str> {
+    Ok(match name {
         "card" => {
             "INSERT INTO cards VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
             category=excluded.category,name=excluded.name,description=excluded.description,
@@ -53,22 +63,27 @@ fn statement(Operation(name, args): &Operation) -> Result<SqlStatement> {
         "model" => "INSERT INTO models VALUES (?,?,?)",
         "credential" => "INSERT INTO credentials VALUES (?,?,?,?)",
         "preferences" => "INSERT OR REPLACE INTO preferences VALUES (1,?,?)",
+        "removeSetting" => "DELETE FROM local_settings WHERE name=?",
         "setting" => "INSERT OR REPLACE INTO local_settings VALUES (?,?)",
         _ => return Err("未知数据库写操作"),
-    };
-    Ok(SqlStatement {
-        sql: sql.into(),
-        params: Some(args.iter().map(bind).collect::<Result<_>>()?),
     })
 }
 
-pub(crate) fn write(db: &mut Database, ops: &[Operation]) -> Result<Value> {
-    let statements = ops.iter().map(statement).collect::<Result<Vec<_>>>()?;
-    let results = db.batch(&statements).map_err(sql_error)?;
-    Ok(json!(results.iter().map(|r| r.changes).collect::<Vec<_>>()))
+pub(crate) fn write(db: &mut Connection, ops: &[Operation]) -> Result<Value> {
+    let tx = db.transaction().map_err(sql_error)?;
+    let mut changes = Vec::with_capacity(ops.len());
+    for Operation(name, args) in ops {
+        let mut stmt = tx.prepare_cached(statement(name)?).map_err(sql_error)?;
+        changes.push(
+            stmt.execute(params_from_iter(params(args)?))
+                .map_err(sql_error)?,
+        );
+    }
+    tx.commit().map_err(sql_error)?;
+    Ok(json!(changes))
 }
 
-fn query(db: &mut Database, Operation(name, args): &Operation) -> Result<Value> {
+fn query(db: &Connection, Operation(name, args): &Operation) -> Result<Value> {
     let sql = match name.as_str() {
         "cards" => "SELECT * FROM cards ORDER BY rowid",
         "card" => "SELECT * FROM cards WHERE id=?",
@@ -88,25 +103,27 @@ fn query(db: &mut Database, Operation(name, args): &Operation) -> Result<Value> 
             (SELECT count(*) FROM preferences) AS preferences,(SELECT count(*) FROM local_settings) AS settings",
         _ => return Err("未知数据库读操作"),
     };
-    let params = args.iter().map(bind).collect::<Result<Vec<_>>>()?;
-    let rows = db.query(sql, &params).map_err(sql_error)?;
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
+    let mut stmt = db.prepare(sql).map_err(sql_error)?;
+    let mut rows = stmt
+        .query(params_from_iter(params(args)?))
+        .map_err(sql_error)?;
+    let mut out = vec![];
+    while let Some(row) = rows.next().map_err(sql_error)? {
         let mut object = serde_json::Map::new();
-        for (name, v) in row.into_columns() {
-            object.insert(name, column(v)?);
+        for (i, name) in row.as_ref().column_names().enumerate() {
+            object.insert(name.into(), column(row.get_ref(i).map_err(sql_error)?)?);
         }
         out.push(Value::Object(object));
     }
     Ok(Value::Array(out))
 }
 
-pub(crate) fn read(db: &mut Database, ops: &[Operation]) -> Result<Value> {
-    db.begin().map_err(sql_error)?;
+pub(crate) fn read(db: &mut Connection, ops: &[Operation]) -> Result<Value> {
+    let tx = db.transaction().map_err(sql_error)?;
     let result = ops
         .iter()
-        .map(|op| query(db, op))
+        .map(|op| query(&tx, op))
         .collect::<Result<Vec<_>>>()?;
-    db.commit().map_err(sql_error)?;
+    tx.commit().map_err(sql_error)?;
     Ok(Value::Array(result))
 }

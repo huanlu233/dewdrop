@@ -1,6 +1,7 @@
 import { signal, Text, View, type JSX } from "nsh";
 import { Button, Switch } from "nsh/base";
 import { clearAllConversations, getChatPreferences, updateChatPreferences, type ChatPreferences } from "./storage";
+import { usesSqlite } from "./persistence/session";
 import { divider, labelStyle, settingCard } from "./SettingsParts";
 import { C, body, center, focus, row } from "./theme";
 
@@ -88,6 +89,7 @@ export function DataSettingsPage(p: { mobile?: boolean }) {
     </View>
     {confirming() && <View style={{ gap: 12 }}>
       <Text style={body}>将永久删除全部对话，包括已归档对话和未发送的草稿。此操作无法撤销。</Text>
+      {usesSqlite() && <Text style={body}>同时清除迁移副本和原来源中仍匹配的聊天。已更改的旧文件、手动导出文件及恢复时隔离的故障库会保留。</Text>}
       <View style={{ ...row, gap: 8, justifyContent: "flex-end" }}>
         <Button accessibilityLabel="取消" disabled={busy()} style={action} focusVisibleStyle={focus} onPress={() => confirming.set(false)}>
           <Text style={small}>取消</Text>

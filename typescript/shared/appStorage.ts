@@ -18,7 +18,7 @@ export type SidecarFiles = {
 
 const fileName = "dewdrop-data.json";
 
-function parseSidecar(raw: string): Map<string, string> {
+export function parseSidecar(raw: string): Map<string, string> {
   let value: unknown;
   try { value = JSON.parse(raw); }
   catch { throw new Error("程序目录旁的 dewdrop-data.json 格式无效，原文件已保留。"); }
@@ -109,5 +109,46 @@ export function createKeyValueStorage(legacy: KeyValueStorage, files: SidecarFil
 }
 
 export const storesBesideExecutable = platform.os === "windows" && appInfo().development === false;
-export const storageLocation = storesBesideExecutable ? "程序目录旁的 dewdrop-data.json" : "本机应用存储";
-export const Storage = createKeyValueStorage(DeviceStorage, { exists, readFile, writeFile, rename }, storesBesideExecutable);
+const files = { exists, readFile, writeFile, rename };
+export const Storage = createKeyValueStorage(DeviceStorage, files, storesBesideExecutable);
+
+// Snapshot before createKeyValueStorage can initialize, normalize, or remove any source keys.
+export function legacySource(device: KeyValueStorage = DeviceStorage, sidecar: SidecarFiles = files,
+  portable = storesBesideExecutable) {
+  return {
+    async snapshot() {
+      if (portable && await sidecar.exists(fileName)) return sidecar.readFile(fileName, "utf8");
+      const entries: [string, string][] = [];
+      for (const key of (await device.keys()).sort()) {
+        if (!key.startsWith("dewdrop.")) continue;
+        const value = await device.getItem(key);
+        if (value !== null) entries.push([key, value]);
+      }
+      return JSON.stringify(Object.fromEntries(entries));
+    },
+    async clearCopies(original: string, redact: (name: string, value: string) => string) {
+      const entries = parseSidecar(original);
+      if (portable && await sidecar.exists(fileName)) {
+        // A different portable file might have been copied beside the EXE since migration.
+        if (await sidecar.readFile(fileName, "utf8") !== original) return;
+        let changed = false;
+        for (const [name, value] of entries) {
+          const next = redact(name, value);
+          if (next === value) continue;
+          entries.set(name, next);
+          changed = true;
+        }
+        if (changed) {
+          await sidecar.writeFile(fileName + ".tmp", JSON.stringify(Object.fromEntries(entries)));
+          await sidecar.rename(fileName + ".tmp", fileName);
+        }
+        return;
+      }
+      // Only clear the values that actually participated. A retry can finish a partial cleanup.
+      for (const [name, value] of entries) {
+        const next = redact(name, value);
+        if (next !== value && await device.getItem(name) === value) await device.setItem(name, next);
+      }
+    },
+  };
+}

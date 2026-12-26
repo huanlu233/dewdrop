@@ -1,3 +1,4 @@
+import { StorageGate } from "../shared/persistence/StorageGate";
 import { Scroll, Text, View, safeArea, signal, windowSize } from "nsh";
 import { Button, Input, Sheet, createNavStack, NavStack, NavPage } from "nsh/base";
 import { MobileNewChat } from "./MobileNewChat";
@@ -150,6 +151,10 @@ function MobileHome(p: { ui: ReturnType<typeof createChatUI>; drawer: ReturnType
 }
 
 export function Mobile() {
+  return <StorageGate home={MobileApp} />;
+}
+
+function MobileApp() {
   const pages = createNavStack<"home" | "new" | "repository" | "settings" | "settings-models" | StoredConversation>(["home"]);
   const start = (chat: StoredConversation) => pages.setRoutes(["home", chat]);
   const drawer = signal(false);

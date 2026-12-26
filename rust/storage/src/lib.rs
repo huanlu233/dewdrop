@@ -1,8 +1,10 @@
 //! NSH 0.11 adapter. Keep the connection, transaction and its rollback on one worker.
+#[cfg(target_os = "android")]
+mod document;
 mod queries;
 
 use nsh_core::prelude::*;
-use nsh_sqlite::{Database, OpenOptions, SqliteError};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -20,76 +22,77 @@ const STAGE: &str = "dewdrop.migrating";
 const BACKUP: &str = "dewdrop.recovery.json";
 const MARKER: &str = "dewdrop.active";
 
-fn sql_error(error: SqliteError) -> &'static str {
-    // Never pass engine strings (which may contain data) into logs or the UI.
-    match error {
-        SqliteError::Engine {
-            code: Some(code), ..
-        } => match code.as_str() {
-            "DiskFull" => "磁盘空间不足，事务未提交",
-            "ConstraintViolation" => "记录重复或关联无效，事务未提交",
-            "DatabaseCorrupt" | "NotADatabase" => "SQLite 数据库损坏，已保留原文件",
-            "DatabaseBusy" | "DatabaseLocked" => "数据库正忙，请重试",
-            _ => IO_ERROR,
-        },
+fn sql_error(error: rusqlite::Error) -> &'static str {
+    // Only codes are safe to report. The SQLite message could contain input or a path.
+    #[cfg(target_os = "android")]
+    if let rusqlite::Error::SqliteFailure(info, _) = &error {
+        eprintln!("Dewdrop SQLite error code {}", info.extended_code);
+    }
+    match error.sqlite_error_code() {
+        Some(ErrorCode::DiskFull) => "磁盘空间不足，事务未提交",
+        Some(ErrorCode::ConstraintViolation) => "记录重复或关联无效，事务未提交",
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => {
+            "SQLite 数据库损坏，已保留原文件"
+        }
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => "数据库正忙，请重试",
+        Some(ErrorCode::CannotOpen) => "无法打开 SQLite 文件，请检查数据目录",
+        Some(ErrorCode::ReadOnly) => "SQLite 文件只读",
+        Some(ErrorCode::SystemIoFailure) => "SQLite 文件系统读写失败",
+        Some(ErrorCode::PermissionDenied) => "SQLite 目录访问被拒绝",
+        Some(ErrorCode::Unknown) => "SQLite 语句或表结构不兼容",
         _ => IO_ERROR,
     }
 }
 
-fn open(path: &Path, create: bool) -> Result<Database> {
-    let mut db = Database::open(
-        path.to_str().ok_or(IO_ERROR)?,
-        OpenOptions {
-            create: Some(create),
-            wal: Some(false),
-            ..OpenOptions::default()
-        },
-    )
-    .map_err(sql_error)?;
-    db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA trusted_schema=OFF;").map_err(sql_error)?;
+fn open(path: &Path, create: bool) -> Result<Connection> {
+    let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
+    // Android maps the application sandbox through system-managed path aliases.
+    // SQLite's Unix VFS independently opens the final component with O_NOFOLLOW.
+    #[cfg(not(target_os = "android"))]
+    {
+        flags |= OpenFlags::SQLITE_OPEN_NOFOLLOW;
+    }
     if create {
-        db.exec(include_str!("schema.sql")).map_err(sql_error)?;
-    } else {
-        let version = db
-            .query_one("PRAGMA user_version", &[])
+        flags |= OpenFlags::SQLITE_OPEN_CREATE;
+    }
+    let db = Connection::open_with_flags(path, flags).map_err(sql_error)?;
+    db.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA trusted_schema=OFF;").map_err(sql_error)?;
+    if create {
+        db.execute_batch(include_str!("schema.sql"))
             .map_err(sql_error)?;
-        if version
-            .as_ref()
-            .and_then(|r| r.get("user_version"))
-            .and_then(|v| v.as_i64())
-            != Some(1)
-        {
-            return Err(INCOMPATIBLE);
-        }
+    } else if db
+        .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+        .map_err(sql_error)?
+        != 1
+    {
+        return Err(INCOMPATIBLE);
     }
     Ok(db)
 }
 
-fn validate(db: &mut Database) -> Result<()> {
-    let result = db
-        .query_one("PRAGMA integrity_check", &[])
-        .map_err(sql_error)?;
-    if result
-        .as_ref()
-        .and_then(|r| r.get("integrity_check"))
-        .and_then(|v| v.as_str())
-        != Some("ok")
+fn validate(db: &Connection) -> Result<()> {
+    if db
+        .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+        .map_err(sql_error)?
+        != "ok"
         || db
-            .query_one("PRAGMA foreign_key_check", &[])
+            .prepare("PRAGMA foreign_key_check")
             .map_err(sql_error)?
-            .is_some()
+            .exists([])
+            .map_err(sql_error)?
     {
         return Err("SQLite 数据完整性或关联校验失败");
     }
     Ok(())
 }
 
-fn live(path: &Path) -> Result<Database> {
-    let mut db = open(path, false)?;
-    if db
-        .query_one("SELECT 1 FROM migration WHERE completed=1", &[])
+fn live(path: &Path) -> Result<Connection> {
+    let db = open(path, false)?;
+    if !db
+        .prepare("SELECT 1 FROM migration WHERE completed=1")
         .map_err(sql_error)?
-        .is_none()
+        .exists([])
+        .map_err(sql_error)?
     {
         return Err(INCOMPATIBLE);
     }
@@ -98,7 +101,8 @@ fn live(path: &Path) -> Result<Database> {
 
 fn durable(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_added_extension("tmp");
-    let mut f = fs::File::create(&tmp).map_err(|_| IO_ERROR)?;
+    remove(&tmp)?;
+    let mut f = fs::File::create_new(&tmp).map_err(|_| IO_ERROR)?;
     f.write_all(bytes)
         .and_then(|_| f.sync_all())
         .map_err(|_| IO_ERROR)?;
@@ -157,6 +161,13 @@ enum Request {
     Clear,
 }
 
+fn discard_stage(root: &Path) -> Result<()> {
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+        remove(&root.join(format!("{STAGE}{suffix}")))?;
+    }
+    Ok(())
+}
+
 fn discard_backup(root: &Path) -> Result<()> {
     remove(&root.join(BACKUP))?;
     remove(&root.join(BACKUP).with_added_extension("tmp"))
@@ -171,12 +182,11 @@ fn run(root: &Path, request: Request) -> Result<Value> {
     match request {
         Request::Status => Ok(json!({"active":switched,"backupTime":backup_time(&backup)?})),
         Request::Check => {
-            let mut db = live(&path)?;
-            validate(&mut db)?;
+            let db = live(&path)?;
+            validate(&db)?;
             if db
-                .query_one("SELECT 1 FROM migration WHERE cleared=1", &[])
+                .query_row("SELECT cleared FROM migration", [], |r| r.get::<_, bool>(0))
                 .map_err(sql_error)?
-                .is_some()
             {
                 discard_backup(root)?;
             }
@@ -191,6 +201,10 @@ fn run(root: &Path, request: Request) -> Result<Value> {
                 return Err("已切换到 SQLite，不能再次导入旧来源");
             }
             fs::create_dir_all(root).map_err(|_| IO_ERROR)?;
+            if raw == "{}" {
+                discard_backup(root)?;
+                return Ok(Value::String(raw));
+            }
             durable(&backup, raw.as_bytes())?;
             Ok(Value::String(
                 fs::read_to_string(backup).map_err(|_| IO_ERROR)?,
@@ -207,24 +221,28 @@ fn run(root: &Path, request: Request) -> Result<Value> {
         Request::Stage { ops } => {
             fs::create_dir_all(root).map_err(|_| IO_ERROR)?;
             // An unpublished stage never contains live writes. Discard interrupted imports.
-            remove(&stage)?;
-            remove(&root.join("dewdrop.migrating-journal"))?;
+            discard_stage(root)?;
             let mut db = open(&stage, true)?;
             queries::write(&mut db, &ops)?;
-            validate(&mut db)?;
-            db.close().map_err(sql_error)?;
+            validate(&db)?;
+            db.close().map_err(|(_, e)| sql_error(e))?;
             Ok(Value::Null)
         }
         Request::Publish { restore } => {
             if switched != restore {
                 return Err("迁移状态已改变，请重新启动");
             }
-            let mut db = open(&stage, false)?;
-            validate(&mut db)?;
-            db.exec("UPDATE migration SET completed=1")
-                .map_err(sql_error)?;
-            db.close().map_err(sql_error)?;
-            if restore && exists(&path)? {
+            let db = open(&stage, false)?;
+            validate(&db)?;
+            if db
+                .execute("UPDATE migration SET completed=1 WHERE completed=0", [])
+                .map_err(sql_error)?
+                != 1
+            {
+                return Err(INCOMPATIBLE);
+            }
+            db.close().map_err(|(_, e)| sql_error(e))?;
+            if restore {
                 // Preserve the failed database and any unfinished journal before replacement.
                 let time = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -269,15 +287,15 @@ fn run(root: &Path, request: Request) -> Result<Value> {
         Request::Write { ops } => queries::write(&mut live(&path)?, &ops),
         Request::Clear => {
             let mut db = live(&path)?;
-            db.begin().map_err(sql_error)?;
-            let changed = db
-                .execute("DELETE FROM conversations", &[])
-                .map_err(sql_error)?
-                .changes;
-            db.exec("UPDATE migration SET cleared=1")
+            let tx = db.transaction().map_err(sql_error)?;
+            let changed = tx
+                .execute("DELETE FROM conversations", [])
                 .map_err(sql_error)?;
+            tx.execute("UPDATE migration SET cleared=1", [])
+                .map_err(sql_error)?;
+            discard_stage(root)?;
             discard_backup(root)?;
-            db.commit().map_err(sql_error)?;
+            tx.commit().map_err(sql_error)?;
             Ok(json!(changed))
         }
     }
@@ -310,12 +328,25 @@ fn native(registry: &mut Registry) {
     registry.module::<DewdropDatabase>();
 }
 
-/// App-scoped SQLite operations, backed by nsh-sqlite.
+/// App-scoped SQLite operations, backed by rusqlite.
 #[module]
 pub struct DewdropDatabase;
 
 #[module]
 impl DewdropDatabase {
+    /// Save a UTF-8 document through Android's system picker. False means cancelled.
+    pub async fn save_document(contents: String) -> std::result::Result<bool, String> {
+        #[cfg(target_os = "android")]
+        {
+            document::save(contents).await.map_err(String::from)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = contents;
+            Err("此平台请使用系统另存为对话框".into())
+        }
+    }
+
     /// Executes one named read, atomic batch, or migration step on a blocking worker.
     pub async fn run(scope: String, request: String) -> std::result::Result<String, String> {
         let root = directory(&scope, nsh_core::data_dir()).map_err(String::from)?;
@@ -330,3 +361,6 @@ impl DewdropDatabase {
         .map_err(|_| "无法执行数据库任务".to_owned())?
     }
 }
+
+#[cfg(test)]
+mod tests;

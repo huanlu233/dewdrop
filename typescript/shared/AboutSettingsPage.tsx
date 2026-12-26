@@ -1,5 +1,5 @@
 import { appInfo, Text, View } from "nsh";
-import { storageLocation } from "./appStorage";
+import { storageLocation } from "./persistence/session";
 import { body, mono, row } from "./theme";
 import { divider, labelStyle, settingCard } from "./SettingsParts";
 
@@ -18,7 +18,7 @@ export function AboutSettingsPage(p: { mobile?: boolean }) {
     </View>
     <View style={{ ...line, ...divider }}>
       <Text style={labelStyle}>数据位置</Text>
-      <Text style={{ ...body, flex: 1, textAlign: "right" }}>{storageLocation}</Text>
+      <Text style={{ ...body, flex: 1, textAlign: "right" }}>{storageLocation()}</Text>
     </View>
   </View>;
 }

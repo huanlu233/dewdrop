@@ -1,3 +1,4 @@
+import { StorageGate } from "../shared/persistence/StorageGate";
 import { Scroll, Text, View, createAnimatedValue, reduceMotion, signal } from "nsh";
 import { Button, Input, Tooltip, createNavStack, NavStack, NavPage } from "nsh/base";
 import { DesktopNewChat } from "./DesktopNewChat";
@@ -172,6 +173,6 @@ function DesktopHome() {
 export function Desktop() {
   return <AppWindow title="Dewdrop" barHeight={barHeight} leftInset={44}
     defaultSize={{ width: 1120, height: 760 }} minSize={{ width: 800, height: 560 }}>
-    <DesktopHome />
+    <StorageGate home={DesktopHome} />
   </AppWindow>;
 }

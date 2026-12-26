@@ -1,5 +1,5 @@
 import { signal, Text, View } from "nsh";
-import { Storage } from "./appStorage";
+import { hasWelcomed, finishWelcome } from "./persistence/session";
 import { Button } from "nsh/base";
 import { C, body, center, focus, row } from "./theme";
 
@@ -11,17 +11,16 @@ const pages = [
 ] as const;
 
 export function createWelcome(onConfigure: () => void) {
-  const key = "dewdrop.welcome.v1";
   const status = signal<"loading" | "welcome" | "done">("loading");
   const error = signal("");
   let saving = false;
-  void Storage.getItem(key).then(value => status.set(value === "done" ? "done" : "welcome"))
+  void hasWelcomed().then(value => status.set(value ? "done" : "welcome"))
     .catch(() => status.set("welcome"));
   async function finish(configure: boolean) {
     if (saving) return;
     saving = true;
     try {
-      await Storage.setItem(key, "done");
+      await finishWelcome();
       if (configure) onConfigure();
       status.set("done");
     } catch {

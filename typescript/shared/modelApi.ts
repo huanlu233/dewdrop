@@ -1,184 +1,65 @@
-import { Storage } from "./appStorage";
+import { serialized } from "./persistence/session";
+import { decrypt, encrypt } from "./persistence/models";
+import { normalizeBaseUrl, validateLimits, validLimit } from "./modelValidation";
+export { normalizeBaseUrl } from "./modelValidation";
+import type { ModelProvider, ModelProviderSummary, PersistedProvider, UpstreamModel } from "./persistence/types";
+export type { ModelProvider, ModelProviderSummary, ModelLimits, UpstreamModel } from "./persistence/types";
 
-const CONFIG_KEY = "dewdrop.models.config.v1";
-const SECRET_KEY = "dewdrop.models.secret.v1";
-const CRYPTO_KEY = "dewdrop.models.crypto-key.v1";
-
-export type ModelLimits = {
-  context?: number;
-  maxTokens?: number;
-  upstreamContext?: number;
-  upstreamMaxTokens?: number;
-};
-export type UpstreamModel = { id: string } & Pick<ModelLimits, "upstreamContext" | "upstreamMaxTokens">;
-export type ModelProvider = ModelLimits & {
-  id: string;
-  name: string;
-  baseUrl: string;
-  apiKey: string;
-  modelIds: readonly string[];
-  selectedModel: string;
-  updatedAt: number;
-};
-export type ModelProviderSummary = Omit<ModelProvider, "apiKey"> & { hasApiKey: boolean };
-
-type PersistedProvider = Omit<ModelProvider, "apiKey">;
-type PersistedSecret = { version: 1; iv: string; ciphertext: string };
-type PersistedSecrets = Record<string, PersistedSecret>;
-type ModelStore = { version: 1; providers: PersistedProvider[]; activeProviderId: string | null };
-const emptyStore = (): ModelStore => ({ version: 1, providers: [], activeProviderId: null });
-let store: ModelStore = emptyStore();
-let secrets: PersistedSecrets = {};
-let ready: Promise<void> | null = null;
-let serial = Promise.resolve();
-
-function queue<T>(task: () => Promise<T>): Promise<T> {
-  const result = serial.then(task, task);
-  serial = result.then(() => undefined, () => undefined);
-  return result;
+export function loadModelProviders(): Promise<{ providers: ModelProviderSummary[]; activeProviderId: string | null }> {
+  return serialized(async db => {
+    const { config, secrets } = await db.readModels();
+    return { providers: config.providers.map(item => ({ ...item, hasApiKey: Object.hasOwn(secrets, item.id) })),
+      activeProviderId: config.activeProviderId };
+  });
 }
 
-function encode(bytes: Uint8Array) {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
+async function readProvider(id?: string, modelId?: string): Promise<ModelProvider | null> {
+  return serialized(async db => {
+    const { config, secrets, key } = await db.readModels();
+    const item = config.providers.find(provider => provider.id === (id ?? config.activeProviderId));
+    return item ? { ...item, selectedModel: modelId ?? item.selectedModel,
+      apiKey: await decrypt(Object.hasOwn(secrets, item.id) ? secrets[item.id] : undefined, key) } : null;
+  });
 }
 
-function decode(value: string) {
-  const binary = atob(value);
-  return Uint8Array.from(binary, char => char.charCodeAt(0));
-}
-
-async function encryptionKey() {
-  if (!crypto?.subtle) throw new Error("当前运行环境不支持 API Key 加密，密钥未保存");
-  const encoded = await Storage.getItem(CRYPTO_KEY);
-  if (encoded) return crypto.subtle.importKey("raw", decode(encoded), "AES-GCM", false, ["encrypt", "decrypt"]);
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const key = await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
-  await Storage.setItem(CRYPTO_KEY, encode(bytes));
-  return key;
-}
-
-async function encrypt(value: string): Promise<PersistedSecret> {
-  const key = await encryptionKey();
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
-  return { version: 1, iv: encode(iv), ciphertext: encode(new Uint8Array(ciphertext)) };
-}
-
-async function decrypt(value: PersistedSecret | undefined) {
-  if (!value) return "";
-  if (value.version !== 1) throw new Error("API Key 密文版本无法识别");
-  try {
-    const keyData = await Storage.getItem(CRYPTO_KEY);
-    if (!keyData || !crypto?.subtle) throw new Error("加密密钥不可用");
-    const key = await crypto.subtle.importKey("raw", decode(keyData), "AES-GCM", false, ["decrypt"]);
-    const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode(value.iv) },
-      key, decode(value.ciphertext));
-    return new TextDecoder().decode(plaintext);
-  } catch {
-    throw new Error("API Key 解密失败，请检查本机设置数据");
-  }
-}
-
-function parseStore(raw: string | null, legacySecrets: string | null) {
-  if (raw === null) return { config: emptyStore(), secrets: {} };
-  try {
-    const data = JSON.parse(raw) as ModelStore & { secrets?: PersistedSecrets };
-    if (data.version !== 1 || !Array.isArray(data.providers)) throw new Error();
-    const valid = data.providers.every(item =>
-      !!item && typeof item.id === "string" && typeof item.name === "string" &&
-      !("apiKey" in item) && typeof item.baseUrl === "string" && Array.isArray(item.modelIds) &&
-      item.modelIds.every(model => typeof model === "string") &&
-      typeof item.selectedModel === "string" && typeof item.updatedAt === "number" &&
-      [item.context, item.maxTokens, item.upstreamContext, item.upstreamMaxTokens]
-        .every(value => value === undefined || validLimit(value)));
-    const encrypted: PersistedSecrets = data.secrets ?? JSON.parse(legacySecrets ?? "{}");
-    if (!valid || new Set(data.providers.map(item => item.id)).size !== data.providers.length ||
-        !encrypted || typeof encrypted !== "object" || Array.isArray(encrypted) ||
-        !Object.values(encrypted).every(item => item?.version === 1 &&
-          typeof item.iv === "string" && typeof item.ciphertext === "string")) throw new Error();
-    const config: ModelStore = { version: 1, providers: data.providers,
-      activeProviderId: data.providers.some(item => item.id === data.activeProviderId) ?
-        data.activeProviderId : data.providers[0]?.id ?? null };
-    return { config, secrets: encrypted };
-  } catch {
-    throw new Error("模型配置数据损坏或版本不兼容，原数据已保留。");
-  }
-}
-
-export async function loadModelProviders(): Promise<{ providers: ModelProviderSummary[]; activeProviderId: string | null }> {
-  if (!ready) ready = (async () => {
-    const [config, rawSecrets] = await Promise.all([Storage.getItem(CONFIG_KEY), Storage.getItem(SECRET_KEY)]);
-    const parsed = parseStore(config, rawSecrets);
-    store = parsed.config;
-    secrets = parsed.secrets;
-  })().catch(error => { ready = null; throw error; });
-  await ready;
-  const providers = store.providers.map(item => ({ ...item, hasApiKey: !!secrets[item.id] }));
-  return { providers, activeProviderId: store.activeProviderId };
-}
-
-export async function getModelProvider(id: string, modelId?: string): Promise<ModelProvider | null> {
-  await loadModelProviders();
-  const item = store.providers.find(provider => provider.id === id);
-  return item ? { ...item, selectedModel: modelId ?? item.selectedModel,
-    apiKey: await decrypt(secrets[id]) } : null;
-}
-
-async function persist(next: ModelStore, nextSecrets: PersistedSecrets) {
-  // Commit metadata and ciphertext together, then update the in-memory snapshot.
-  await Storage.setItem(CONFIG_KEY, JSON.stringify({ ...next, secrets: nextSecrets }));
-  store = next;
-  secrets = nextSecrets;
-  await Storage.removeItem(SECRET_KEY).catch(() => undefined);
-}
+export const getModelProvider = (id: string, modelId?: string) => readProvider(id, modelId);
+export const getActiveModelProvider = () => readProvider();
 
 type ProviderInput = Omit<ModelProvider, "updatedAt">;
-
-function validLimit(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
 
 function validateProvider(provider: ProviderInput): PersistedProvider {
   const { context, maxTokens, upstreamContext, upstreamMaxTokens } = provider;
   if (!provider.id.trim() || !provider.name.trim()) throw new Error("请填写配置名称");
   if (!provider.selectedModel.trim()) throw new Error("请勾选上游模型或输入模型 ID");
-  if ([context, maxTokens, upstreamContext, upstreamMaxTokens].some(n => n !== undefined && !validLimit(n))) {
-    throw new Error("上下文和最大输出必须是正整数");
-  }
-  if ((context && upstreamContext && context > upstreamContext) ||
-      (maxTokens && upstreamMaxTokens && maxTokens > upstreamMaxTokens)) {
-    throw new Error("设置值不能超过上游返回的参数上限");
-  }
-  if (maxTokens && (context ?? upstreamContext) && maxTokens > (context ?? upstreamContext)!) {
-    throw new Error("最大输出不能大于上下文长度");
-  }
+  validateLimits(provider);
   return { id: provider.id, name: provider.name.trim(), selectedModel: provider.selectedModel.trim(),
-    modelIds: [...new Set([...provider.modelIds, provider.selectedModel.trim()])],
+    modelIds: [...new Set([...provider.modelIds.filter(id => id.trim()), provider.selectedModel.trim()])],
     baseUrl: normalizeBaseUrl(provider.baseUrl), updatedAt: Date.now(),
     context, maxTokens, upstreamContext, upstreamMaxTokens };
 }
 
 export async function saveModelProviders(providers: readonly ProviderInput[], clearKey = false) {
-  await loadModelProviders();
   if (!providers.length) throw new Error("请勾选上游模型或输入模型 ID");
   const validated = providers.map(validateProvider);
-  return queue(async () => {
+  const keys = providers.map(p => p.apiKey.trim());
+  return serialized(async db => {
+    const data = await db.readModels();
+    const { config: store, secrets: nextSecrets } = data;
     const records = new Map(store.providers.map(item => [item.id, item]));
-    const nextSecrets = { ...secrets };
+    if (new Set(validated.map(item => item.id)).size !== validated.length) throw new Error("模型配置 ID 重复");
     for (const [index, item] of validated.entries()) {
       const previous = records.get(item.id);
-      const value = providers[index].apiKey.trim();
-      if (!value && !clearKey && previous && previous.baseUrl !== item.baseUrl && secrets[item.id]) {
+      const value = keys[index];
+      if (!value && !clearKey && previous && previous.baseUrl !== item.baseUrl && Object.hasOwn(nextSecrets, item.id)) {
         throw new Error("API 地址已更改，请重新输入或清除原密钥。");
       }
-      if (value) nextSecrets[item.id] = await encrypt(value);
+      if (value) nextSecrets[item.id] = await encrypt(value, data);
       else if (clearKey || !previous) delete nextSecrets[item.id];
       records.set(item.id, item);
     }
-    await persist({ ...store, providers: [...records.values()], activeProviderId: store.activeProviderId ?? validated[0].id }, nextSecrets);
-    return validated.map(item => ({ ...item, hasApiKey: !!nextSecrets[item.id] }));
+    await db.saveModels({ config: { ...store, providers: [...records.values()],
+      activeProviderId: store.activeProviderId ?? validated[0].id }, secrets: nextSecrets, key: data.key });
+    return validated.map(item => ({ ...item, hasApiKey: Object.hasOwn(nextSecrets, item.id) }));
   });
 }
 
@@ -187,40 +68,27 @@ export async function saveModelProvider(provider: ProviderInput, clearKey = fals
 }
 
 export async function removeModelProvider(id: string) {
-  await loadModelProviders();
-  await queue(async () => {
+  await serialized(async db => {
+    const data = await db.readModels();
+    const { config: store, secrets: nextSecrets } = data;
     const providers = store.providers.filter(item => item.id !== id);
-    const nextSecrets = { ...secrets };
     delete nextSecrets[id];
-    await persist({ ...store, providers,
-      activeProviderId: store.activeProviderId === id ? providers[0]?.id ?? null : store.activeProviderId }, nextSecrets);
+    await db.saveModels({ config: { ...store, providers,
+      activeProviderId: store.activeProviderId === id ? providers[0]?.id ?? null : store.activeProviderId }, secrets: nextSecrets, key: data.key });
   });
 }
 
 export async function setActiveModel(providerId: string, modelId: string) {
-  await loadModelProviders();
-  return queue(async () => {
+  return serialized(async db => {
+    const data = await db.readModels();
+    const { config: store } = data;
     const selected = store.providers.find(item => item.id === providerId);
     if (!selected) throw new Error("找不到 API 配置");
     if (!selected.modelIds.includes(modelId)) throw new Error("找不到此模型");
     const next = { ...store, activeProviderId: providerId,
       providers: store.providers.map(item => item.id === providerId ? { ...item, selectedModel: modelId } : item) };
-    await persist(next, secrets);
+    await db.saveModels({ ...data, config: next });
   });
-}
-
-export async function getActiveModelProvider() {
-  const data = await loadModelProviders();
-  return data.activeProviderId ? getModelProvider(data.activeProviderId) : null;
-}
-
-export function normalizeBaseUrl(value: string) {
-  let url: URL;
-  try { url = new URL(value.trim()); } catch { throw new Error("请输入有效的 http 或 https API 地址"); }
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("API 地址仅支持 http 或 https");
-  if (url.username || url.password) throw new Error("请不要把凭据写在 API 地址中");
-  if (/[?#]/.test(value)) throw new Error("API 地址不能包含查询参数或片段");
-  return url.toString().replace(/\/+$/, "").replace(/\/(?:models|chat\/completions)$/, "");
 }
 
 class ServiceError extends Error {}

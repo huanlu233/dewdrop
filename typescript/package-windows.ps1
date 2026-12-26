@@ -1,7 +1,17 @@
-param([switch]$ReuseHost)
+param([switch]$ReuseHost, [switch]$Rehearsal)
 $ErrorActionPreference = 'Stop'
+$packageLock = $null
 Push-Location $PSScriptRoot
 try {
+    # All Windows builds in this checkout share NSH's generated icon and runner.
+    $target = New-Item -ItemType Directory -Force -Path 'target'
+    try {
+        $packageLock = [IO.File]::Open((Join-Path $target.FullName 'package-windows.lock'),
+            [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    } catch [IO.IOException] {
+        throw "Cannot lock target/package-windows.lock. Finish any running Windows package build first. $($_.Exception.Message)"
+    }
+    if ((nsh --version) -notmatch '^nsh 0\.11\.0\b') { throw 'Dewdrop requires nsh 0.11.0 on PATH.' }
     $launcher = '../rust/windows/target/release/dewdrop.exe'
     if ($ReuseHost) {
         if (!(Test-Path -LiteralPath $launcher -PathType Leaf)) { throw 'Build the Windows host first.' }
@@ -15,7 +25,10 @@ try {
     $apps = [ordered]@{'pkg-desktop' = 'App.tsx'; 'pkg-mobile-preview' = 'MobilePreview.tsx'}
     foreach ($name in $apps.Keys) {
         $out = Join-Path $stage $name
-        nsh package $apps[$name] --target windows --out $out
+        $id = 'com.example.dewdrop'
+        if ($name -eq 'pkg-mobile-preview') { $id += '.mobilepreview' }
+        if ($Rehearsal) { $id += '.rehearsal' }
+        nsh package $apps[$name] --target windows --out $out --id $id
         if ($LASTEXITCODE) { throw "NSH packaging failed for $name" }
         $app = Join-Path $out 'dewdrop'
         if ($name -eq 'pkg-desktop' -and !$ReuseHost) {
@@ -28,13 +41,10 @@ try {
             } finally { Pop-Location }
             cargo rustc --release --locked --manifest-path $manifest --target-dir ../rust/windows/target -- -C "link-arg=$out\icon.res"
             if ($LASTEXITCODE) { throw 'Windows host build failed' }
-        } elseif ($name -eq 'pkg-mobile-preview') {
-            $info = Get-Content "$app/nsh/app.json" -Raw | ConvertFrom-Json
-            $info.id += '.mobilepreview'
-            [IO.File]::WriteAllText("$app/nsh/app.json", ($info | ConvertTo-Json -Compress))
         }
         Copy-Item -LiteralPath $launcher -Destination $app -Force
         # Zip a clean package, never the directory that holds the user's data.
+        if ($Rehearsal) { $name += "-rehearsal" }
         $dest = New-Item -ItemType Directory -Force -Path "target/$name"
         Compress-Archive -LiteralPath $app -DestinationPath "$dest/dewdrop.zip" -Force
         $live = New-Item -ItemType Directory -Force -Path "$dest/dewdrop"
@@ -45,4 +55,7 @@ try {
         }
         Copy-Item -LiteralPath "$app/nsh" -Destination $live.FullName -Recurse -Force
     }
-} finally { Pop-Location }
+} finally {
+    if ($packageLock) { $packageLock.Dispose() }
+    Pop-Location
+}
