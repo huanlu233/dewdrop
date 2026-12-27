@@ -1,12 +1,11 @@
 import { DewdropDatabase } from "dewdrop-storage";
-import type { ChatChange, ChatPreferences, ConversationMessage, DataSet, ModelData, PersistedProvider,
+import type { ChatChange, ChatPreferences, ConversationMessage, ConversationSummary, DataSet, ModelData, PersistedProvider,
   PersistedSecret, Persistence, StoredCard, StoredCardSnapshot, StoredConversation } from "./types";
 
 type Operation = [string, (string | number | boolean | null | undefined)[]];
 type Status = { active: boolean; backupTime: number | null };
-type Row = Record<string, string | number | null>;
 type Setting = { value: string };
-type ChatRow = Omit<StoredConversation, "archived" | "messages" | "cardSnapshots"> & { archived: number };
+type ChatRow = Omit<StoredConversation, "archived" | "messages" | "summaries" | "cardSnapshots"> & { archived: number };
 type Child = { conversationId: string };
 type Profile = Omit<PersistedProvider, "modelIds" | "context" | "maxTokens" | "upstreamContext" | "upstreamMaxTokens"> &
   { context: number | null; maxTokens: number | null; upstreamContext: number | null; upstreamMaxTokens: number | null };
@@ -62,10 +61,14 @@ function chatOps(c: StoredConversation): Operation[] {
   return ops;
 }
 
+function draftOps(id: string, draft: string, time: string): Operation[] {
+  return [draft ? ["draft", [id, draft]] : ["removeDraft", [id]], ["touch", [time, id]]];
+}
+
 function changeOps(chat: StoredConversation, change: ChatChange, time: string): Operation[] {
   const id = chat.id;
   switch (change.kind) {
-    case "draft": return [change.draft ? ["draft", [id, change.draft]] : ["removeDraft", [id]], ["touch", [time, id]]];
+    case "draft": return draftOps(id, change.draft, time);
     case "binding": return [["binding", [change.modelProfileId, change.modelId, time, id]]];
     case "rename": return [["title", [change.title, "manual", time, id]]];
     case "turn": return [
@@ -94,7 +97,7 @@ function modelOps({ config, secrets, key }: ModelData): Operation[] {
 }
 
 function preferencesOp(p: ChatPreferences): Operation {
-  return ["preferences", [p.stream, p.autoTitle]];
+  return ["preferences", [p.stream, p.autoTitle, p.autoCompress, p.smartCompress, p.compressionThreshold, p.compressionTurns]];
 }
 
 const welcomeOp: Operation = ["setting", ["welcome", "done"]];
@@ -112,11 +115,12 @@ export function sqlitePersistence(db: Database, clearSources: () => Promise<void
   };
 
   async function chats(id: string | null) {
-    const [rows, snapshots, messages] = await read<[ChatRow[],
-      (Child & StoredCardSnapshot & { position: number })[], (Child & ConversationMessage & { sequence: number })[]]>(
-      [["chats", [id]], ["snapshots", [id]], ["messages", [id]]]);
+    const [rows, snapshots, messages, summaries] = await read<[ChatRow[],
+      (Child & StoredCardSnapshot & { position: number })[], (Child & ConversationMessage & { sequence: number })[],
+      (Child & ConversationSummary)[]]>(
+      [["chats", [id]], ["snapshots", [id]], ["messages", [id]], ["summaries", [id]]]);
     const result = new Map<string, StoredConversation>();
-    for (const row of rows) result.set(row.id, { ...row, archived: !!row.archived, cardSnapshots: [], messages: [] });
+    for (const row of rows) result.set(row.id, { ...row, archived: !!row.archived, cardSnapshots: [], messages: [], summaries: [] });
     for (const { conversationId, position, ...snapshot } of snapshots) {
       const chat = result.get(conversationId);
       if (!chat || position !== chat.cardSnapshots.length) throw new Error("对话快照顺序无效");
@@ -126,6 +130,11 @@ export function sqlitePersistence(db: Database, clearSources: () => Promise<void
       const chat = result.get(conversationId);
       if (!chat || sequence !== chat.messages.length) throw new Error("对话消息顺序无效");
       chat.messages.push(message);
+    }
+    for (const { conversationId, ...summary } of summaries) {
+      const chat = result.get(conversationId);
+      if (!chat || summary.firstTurn !== (chat.summaries.at(-1)?.lastTurn ?? 0) + 1) throw new Error("对话摘要范围无效");
+      chat.summaries.push(summary);
     }
     return [...result.values()];
   }
@@ -139,6 +148,17 @@ export function sqlitePersistence(db: Database, clearSources: () => Promise<void
     getChat: async id => (await chats(id))[0],
     async insertChat(chat) { await write(chatOps(chat)); },
     async changeChat(chat, change, time) { await write(changeOps(chat, change, time)); },
+    async saveDraft(id, draft, time) {
+      if (!await write(draftOps(id, draft, time))) throw new Error("找不到此对话");
+    },
+    async appendSummary(id, s) {
+      const count = await write([["summary", [id, s.firstTurn, s.lastTurn, s.firstMessageId, s.lastMessageId, s.content]]]);
+      if (count !== 1) throw new Error("摘要目标已变更，已保留原文");
+    },
+    async editSummary(id, s, content) {
+      const count = await write([["editSummary", [content, id, s.firstTurn, s.lastTurn, s.firstMessageId, s.lastMessageId, s.content]]]);
+      if (count !== 1) throw new Error("摘要已变更，请重新打开后编辑");
+    },
     removeChats: ids => write(ids.map(id => ["removeChat", [id]])),
     archive: (ids, archived) => write(ids.map(id => ["archive", [archived, id]])),
     async clearChats() {
@@ -147,9 +167,11 @@ export function sqlitePersistence(db: Database, clearSources: () => Promise<void
       return db.clear();
     },
     async readPreferences() {
-      const [[prefs]] = await read<[Row[]]>([["preferences", []]]);
+      const [[prefs]] = await read<[Record<keyof ChatPreferences, number>[]]>([["preferences", []]]);
       if (!prefs) throw new Error("缺少对话偏好");
-      return { stream: !!prefs.stream, autoTitle: !!prefs.autoTitle };
+      return { stream: !!prefs.stream, autoTitle: !!prefs.autoTitle, autoCompress: !!prefs.autoCompress,
+        smartCompress: !!prefs.smartCompress, compressionThreshold: prefs.compressionThreshold,
+        compressionTurns: prefs.compressionTurns };
     },
     async savePreferences(prefs) { await write([preferencesOp(prefs)]); },
     async readModels() {

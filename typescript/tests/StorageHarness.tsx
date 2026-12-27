@@ -1,8 +1,6 @@
-import { mount, signal, Text, View } from "nsh";
+import { mountTest } from "./TestDatabase";
+import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { initializeStorage } from "../shared/persistence/session";
-import { database } from "../shared/persistence/sqlite";
-import { openSqlite } from "../shared/persistence/migration";
 import { conversationUI } from "../shared/chat/conversation";
 import { createChatUI } from "../shared/chat/chatUI";
 import { completeConversationTurn, createConversation, deleteRepositoryCard, deleteConversation,
@@ -30,9 +28,12 @@ function StorageHarness() {
   const chatId = signal("");
   const cardId = signal("");
   const active = signal<StoredConversation | null>(null);
+  const pending = signal(false);
   async function run(work: () => Promise<unknown>) {
+    pending.set(true);
     try { status.set(JSON.stringify(await work())); }
     catch (error) { status.set("ERROR:" + String(error)); }
+    finally { pending.set(false); }
   }
   return <View style={{ gap: 8, padding: 16 }}>
     <Button accessibilityLabel="保存角色卡" onPress={() => void run(async () => {
@@ -112,17 +113,14 @@ function StorageHarness() {
       <Text>开启标题</Text>
     </Button>
     <Button accessibilityLabel="清空聊天" onPress={() => void run(clearAllConversations)}><Text>清空聊天</Text></Button>
-    <Button accessibilityLabel="启用隔离数据库" onPress={() => void run(async () => {
-      await initializeStorage(() => openSqlite(database("trial-" + crypto.randomUUID())));
-      return "就绪";
-    })}><Text>启用隔离数据库</Text></Button>
     <Button accessibilityLabel="进入新对话" onPress={() => void run(async () => {
       active.set(await createConversation());
       return "已进入";
     })}><Text>进入新对话</Text></Button>
     {active() && <ActiveChat chat={active()!} />}
+    {pending() && <Text>处理中</Text>}
     <Text accessibilityLabel="操作结果">{status()}</Text>
   </View>;
 }
 
-mount(StorageHarness);
+mountTest(StorageHarness);

@@ -61,12 +61,28 @@ fn open(path: &Path, create: bool) -> Result<Connection> {
     if create {
         db.execute_batch(include_str!("schema.sql"))
             .map_err(sql_error)?;
-    } else if db
+    }
+    match db
         .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
         .map_err(sql_error)?
-        != 1
     {
-        return Err(INCOMPATIBLE);
+        1 => {
+            if !create {
+                validate(&db)?;
+                if !db
+                    .prepare("SELECT 1 FROM migration WHERE completed=1")
+                    .map_err(sql_error)?
+                    .exists([])
+                    .map_err(sql_error)?
+                {
+                    return Err(INCOMPATIBLE);
+                }
+            }
+            db.execute_batch(include_str!("compression.sql"))
+                .map_err(sql_error)?;
+        }
+        2 => {}
+        _ => return Err(INCOMPATIBLE),
     }
     Ok(db)
 }
@@ -208,7 +224,7 @@ fn run(root: &Path, request: Request) -> Result<Value> {
             }
             // A crash after the atomic rename but before the external marker is recoverable.
             if !exists(&marker)? {
-                durable(&marker, b"sqlite-v1")?;
+                durable(&marker, b"sqlite-v2")?;
             }
             Ok(Value::Null)
         }
@@ -289,7 +305,7 @@ fn run(root: &Path, request: Request) -> Result<Value> {
                 }
             }
             fs::rename(&stage, &path).map_err(|_| IO_ERROR)?;
-            durable(&marker, b"sqlite-v1")?;
+            durable(&marker, b"sqlite-v2")?;
             Ok(Value::Null)
         }
         Request::Read { ops, staged } => {

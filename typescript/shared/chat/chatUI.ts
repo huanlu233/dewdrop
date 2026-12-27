@@ -1,5 +1,5 @@
 import { cleanup, signal } from "nsh";
-import { listConversations, deleteConversations, renameConversation, setConversationsArchived, onConversationsCleared,
+import { listConversations, deleteConversations, renameConversation, setConversationsArchived, onConversationsCleared, onSummariesChanged,
   type StoredConversation } from "../storage";
 import { shortDate } from "../repository/cards";
 
@@ -28,6 +28,10 @@ export function createChatUI(onOpen: (chat: StoredConversation) => void) {
     catch (e) { fail(e); }
   }
   void refresh();
+  // A background task may finish while the user is back on the recent chats page.
+  cleanup(onSummariesChanged((id, summaries) => {
+    chats.set(chats().map(chat => chat.id === id ? { ...chat, summaries } : chat));
+  }));
   cleanup(onConversationsCleared(() => {
     revision++;
     chats.set([]);

@@ -1,7 +1,6 @@
 import { signal, Text, View, type JSX } from "nsh";
 import { Button, Switch } from "nsh/base";
 import { clearAllConversations, getChatPreferences, updateChatPreferences, type ChatPreferences } from "../storage";
-import { usesSqlite } from "../persistence/session";
 import { divider, labelStyle, settingCard } from "./SettingsParts";
 import { C, body, center, focus, row } from "../theme";
 
@@ -20,6 +19,20 @@ function Toggle(p: { label: string; value: boolean; disabled: boolean; onChange:
     onChange={event => p.onChange(event.checked)} focusVisibleStyle={focus}
     trackStyle={{ width: 44, height: 24, padding: 2, borderRadius: 12, backgroundColor: p.value ? C.ink : C.line }}
     thumbStyle={{ width: 20, height: 20, marginLeft: p.value ? 20 : 0, borderRadius: 10, backgroundColor: C.paper }} />;
+}
+
+function Stepper(p: { label: string; value: number; unit: string; step: number; max?: number;
+  disabled: boolean; onChange: (value: number) => void }) {
+  const button = { ...center, ...settingCard, width: 32, height: 32, borderRadius: 8 };
+  return <View style={{ ...row, gap: 4 }}>
+    <Button accessibilityLabel={"减少" + p.label} style={button} hoverStyle={{ backgroundColor: C.hover }}
+      focusVisibleStyle={focus} disabled={p.disabled || p.value <= p.step} disabledStyle={{ opacity: 0.4 }}
+      onPress={() => p.onChange(p.value - p.step)}><Text style={labelStyle}>−</Text></Button>
+    <Text style={{ ...labelStyle, minWidth: 48, textAlign: "center" }}>{p.value + p.unit}</Text>
+    <Button accessibilityLabel={"增加" + p.label} style={button} hoverStyle={{ backgroundColor: C.hover }}
+      focusVisibleStyle={focus} disabled={p.disabled || p.value >= (p.max ?? Number.MAX_SAFE_INTEGER)} disabledStyle={{ opacity: 0.4 }}
+      onPress={() => p.onChange(p.value + p.step)}><Text style={labelStyle}>＋</Text></Button>
+  </View>;
 }
 
 export function ChatSettingsPage(p: { mobile?: boolean }) {
@@ -47,6 +60,26 @@ export function ChatSettingsPage(p: { mobile?: boolean }) {
         "首轮完整对话结束后自动总结标题，不会覆盖你手动设置的名称。"}>
         <Toggle label="自动生成对话标题" value={!!prefs()?.autoTitle} disabled={busy()} onChange={autoTitle => apply({ autoTitle })} />
       </PreferenceRow>
+    </View>}
+    {prefs() && <View style={settingCard}>
+      <PreferenceRow title="自动压缩" detail="每次摘要都会调用当前模型，发送全部有效上下文并产生额外费用。本地保留原文。">
+        <Toggle label="自动压缩" value={!!prefs()?.autoCompress} disabled={busy()}
+          onChange={autoCompress => apply({ autoCompress })} />
+      </PreferenceRow>
+      {prefs()?.autoCompress && <PreferenceRow divided title="智能压缩" detail="根据剩余空间和最近对话长度，自动决定触发时机和轮数。">
+        <Toggle label="智能压缩" value={!!prefs()?.smartCompress} disabled={busy()}
+          onChange={smartCompress => apply({ smartCompress })} />
+      </PreferenceRow>}
+      {prefs()?.autoCompress && !prefs()?.smartCompress && <View>
+        <PreferenceRow divided title="触发阈值" detail="按模型上下文的估算用量触发。">
+          <Stepper label="触发阈值" value={prefs()!.compressionThreshold} unit="%" step={5} max={95} disabled={busy()}
+            onChange={compressionThreshold => apply({ compressionThreshold })} />
+        </PreferenceRow>
+        <PreferenceRow divided title="单次压缩轮数" detail="从最早未压缩的一问一答开始。">
+          <Stepper label="压缩轮数" value={prefs()!.compressionTurns} unit=" 轮" step={1} disabled={busy()}
+            onChange={compressionTurns => apply({ compressionTurns })} />
+        </PreferenceRow>
+      </View>}
     </View>}
     {!!error() && <Text style={body}>{error()}</Text>}
     {!prefs() && !!error() && <Button accessibilityLabel="重试" onPress={() => apply()}><Text style={labelStyle}>重试</Text></Button>}
@@ -89,7 +122,7 @@ export function DataSettingsPage(p: { mobile?: boolean }) {
     </View>
     {confirming() && <View style={{ gap: 12 }}>
       <Text style={body}>将永久删除全部对话，包括已归档对话和未发送的草稿。此操作无法撤销。</Text>
-      {usesSqlite() && <Text style={body}>同时清除迁移副本和原来源中仍匹配的聊天。已更改的旧文件、手动导出文件及恢复时隔离的故障库会保留。</Text>}
+      <Text style={body}>同时清除迁移副本和原来源中仍匹配的聊天。已更改的旧文件、手动导出文件及恢复时隔离的故障库会保留。</Text>
       <View style={{ ...row, gap: 8, justifyContent: "flex-end" }}>
         <Button accessibilityLabel="取消" disabled={busy()} style={action} focusVisibleStyle={focus} onPress={() => confirming.set(false)}>
           <Text style={small}>取消</Text>

@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open, database as inspect } from "./sqliteDriver";
 
 const time = "2026-12-20T10:00:00.000Z";
 const storage = { "dewdrop.welcome.v1": "done", "dewdrop.storage.v1": JSON.stringify({
@@ -10,10 +11,10 @@ const storage = { "dewdrop.welcome.v1": "done", "dewdrop.storage.v1": JSON.strin
     { id: "e1", category: "补充卡", name: "克制叙事", description: "感官细节", content: "叙事约束", createdAt: time, updatedAt: time },
   ] }) };
 
-for (const [entry, width, height] of [["../App.tsx", 800, 560], ["../MobilePreview.tsx", 375, 600]] as const) {
+for (const [entry, width, height] of [["./DesktopHarness.tsx", 800, 560], ["./PreviewHarness.tsx", 375, 600]] as const) {
   test(entry + " 从仓库选择卡片创建独立对话", async () => {
     const app = await open(entry, { platform: "windows", width, height, storage });
-    if (entry === "../App.tsx") await app.press("收起侧栏");
+    if (entry === "./DesktopHarness.tsx") await app.press("收起侧栏");
     await app.press("新建对话");
     await app.waitFor("对话名称");
     await app.press("选择角色卡");
@@ -36,17 +37,17 @@ for (const [entry, width, height] of [["../App.tsx", 800, 560], ["../MobilePrevi
     await app.press("中思考强度");
     await app.press("打开模型列表");
     await app.waitFor("请先配置模型 →");
-    if (entry === "../MobilePreview.tsx") await app.press("关闭模型选择");
+    if (entry === "./PreviewHarness.tsx") await app.press("关闭模型选择");
     else await app.keyboard.press("escape");
     await app.type("消息草稿", "你好");
     await app.press("发送消息");
     await app.waitFor("请先配置并选择模型");
-    const saved = JSON.parse(app.storage()["dewdrop.storage.v1"] ?? "{}");
+    const saved = (await inspect(app));
     expect(saved.conversations).toHaveLength(1);
     expect(saved.conversations[0].cardSnapshots).toHaveLength(2);
     expect(saved.conversations[0].cardSnapshots.map((c: { name: string }) => c.name)).toEqual(["沈砚 · 旧书店店主", "雾港城邦编年史"]);
     await app.press("返回");
-    if (entry === "../App.tsx") await app.press("展开侧栏");
+    if (entry === "./DesktopHarness.tsx") await app.press("展开侧栏");
     else await app.press("打开最近聊天");
     expect(app.shows("世界")).toBe(true);
   });

@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open } from "./sqliteDriver";
 
 const baseTime = "2026-12-20T10:00:00.000Z";
 const testStorage = { "dewdrop.welcome.v1": "done", "dewdrop.storage.v1": JSON.stringify({
@@ -8,8 +9,8 @@ const testStorage = { "dewdrop.welcome.v1": "done", "dewdrop.storage.v1": JSON.s
     { id: "chat-book", title: "南城旧书店", titleMode: "manual", createdAt: baseTime, updatedAt: baseTime,
       modelProfileId: null, modelId: null, officialSystemPrompt: "", cardSnapshots: [], messages: [], draft: "" },
   ] }) };
-const desktop = () => open("../App.tsx", { platform: "windows", width: 1112, height: 734, storage: testStorage });
-const preview = () => open("../MobilePreview.tsx", { platform: "windows", width: 390, height: 884, storage: testStorage });
+const desktop = () => open("./DesktopHarness.tsx", { platform: "windows", width: 1112, height: 734, storage: testStorage });
+const preview = () => open("./PreviewHarness.tsx", { platform: "windows", width: 390, height: 884, storage: testStorage });
 
 test("桌面进出新建对话时侧栏位置和搜索内容保持不变", async () => {
   const app = await desktop();

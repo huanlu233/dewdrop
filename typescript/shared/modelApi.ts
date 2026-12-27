@@ -17,7 +17,10 @@ async function readProvider(id?: string, modelId?: string): Promise<ModelProvide
   return serialized(async db => {
     const { config, secrets, key } = await db.readModels();
     const item = config.providers.find(provider => provider.id === (id ?? config.activeProviderId));
-    return item ? { ...item, selectedModel: modelId ?? item.selectedModel,
+    // A legacy profile can list several models but its limits describe the selected one only.
+    const limits = item && modelId && modelId !== item.selectedModel
+      ? { context: undefined, upstreamContext: undefined, maxTokens: undefined, upstreamMaxTokens: undefined } : {};
+    return item ? { ...item, ...limits, selectedModel: modelId ?? item.selectedModel,
       apiKey: await decrypt(Object.hasOwn(secrets, item.id) ? secrets[item.id] : undefined, key) } : null;
   });
 }
@@ -162,6 +165,7 @@ export async function discoverModels(baseUrl: string, apiKey: string) {
 export type ChatCompletionMessage = { role: "system" | "user" | "assistant"; content: string };
 export type ChatCompletionOptions = {
   reasoningEffort?: "none" | "low" | "medium" | "high";
+  disableThinking?: boolean;
   signal?: AbortSignal;
   stream?: boolean;
   onToken?: (token: string) => void;
@@ -242,5 +246,6 @@ export async function completeChat(provider: Pick<ModelProvider, "baseUrl" | "ap
     }
     return readStream(response, options);
   }, JSON.stringify({ model: provider.selectedModel, messages, stream, max_tokens: provider.maxTokens,
+    thinking: options.disableThinking ? { type: "disabled" } : undefined,
     reasoning_effort: options.reasoningEffort }), options.signal);
 }

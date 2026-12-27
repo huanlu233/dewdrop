@@ -1,4 +1,5 @@
-import { Clipboard, Scroll, signal, Text, View, windowSize, type JSX, type ScrollRef } from "nsh";
+import { Clipboard, List, signal, Text, View, windowSize, type JSX } from "nsh";
+import { ContextPanel } from "./ContextPanel";
 import { Button, Dialog, Input } from "nsh/base";
 import { box, caption, label, title } from "./ChatFields";
 import type { ConversationUI } from "./conversation";
@@ -94,24 +95,39 @@ export function Transcript(p: ChatProps) {
   const ui = p.ui;
   const speaker = () => ui.chat().cardSnapshots.find(card => card.category === "角色卡")?.name ?? "助手";
   const gap = p.mobile ? 16 : 24;
-  let scroll: ScrollRef | undefined;
-  return <Scroll testID="消息列表" style={{ flex: 1, minHeight: 0 }} ref={node => { scroll = node; }}>
-    <View testID="消息内容" style={{ width: "100%", alignSelf: "center", maxWidth: p.mobile ? "100%" : 896,
-      padding: gap, gap }} onLayout={() => scroll?.scrollToEnd({ animated: false })}>
-      {ui.chat().messages.map((message, i) => <Message ui={ui} mobile={p.mobile} user={message.role === "user"}
-        speaker={message.role === "user" ? "我" : speaker()} content={message.content} createdAt={message.createdAt}
-        copy={message.role === "assistant" && (!p.mobile || i === ui.chat().messages.length - 1)} />)}
-      {ui.sending() && <View style={{ gap }}>
-        <Message ui={ui} mobile={p.mobile} user speaker="我" content={ui.draft()} />
-        <Message ui={ui} mobile={p.mobile} speaker={speaker()} content={ui.partial() || "正在回复…"} />
+  // Keep the pending pair in the list even when there are no saved rows yet.
+  // The row observes streamed text directly, so new tokens do not rebuild the list.
+  const rows = () => ui.sending() ? [...ui.chat().messages, null] : ui.chat().messages;
+  return <View testID="消息内容" style={{ flex: 1, minHeight: 0, width: "100%", alignSelf: "center", maxWidth: p.mobile ? "100%" : 896 }}>
+    <List testID="消息列表" each={rows()} keyExtractor={m => m ? "saved:" + m.id : "pending"}
+      style={{ flex: 1 }} contentStyle={{ padding: gap, gap }} estimatedItemSize={120} initialScrollAtEnd
+      maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 64 }}>
+      {(message, index) => <View style={{ gap }}>
+        {message() ? <Message ui={ui} mobile={p.mobile} user={message()?.role === "user"}
+          speaker={message()?.role === "user" ? "我" : speaker()} content={message()?.content ?? ""} createdAt={message()?.createdAt}
+          copy={message()?.role === "assistant" && (!p.mobile || index() === ui.chat().messages.length - 1)} /> :
+          <View style={{ gap }}>
+            <Message ui={ui} mobile={p.mobile} user speaker="我" content={ui.draft()} />
+            <Message ui={ui} mobile={p.mobile} speaker={speaker()} content={ui.partial() || "正在回复…"} />
+          </View>}
       </View>}
-    </View>
-  </Scroll>;
+    </List>
+  </View>;
 }
 
 export function Composer(p: ChatProps & { tools: JSX.Element; model: JSX.Element }) {
   const ui = p.ui;
+  const compressing = () => !!ui.compression()?.controller;
+  const status = () => compressing() ? ui.compression()?.status : ui.budgetHint() || ui.compression()?.status;
   return <View style={{ gap: 8 }}>
+    {!!status() && status() !== ui.error() && <View style={{ ...row, gap: 8 }}>
+      <Text role="status" style={{ ...small, flex: 1 }}>{status()}</Text>
+      {compressing() && <Button accessibilityLabel="取消压缩" onPress={ui.cancelCompression}
+        style={{ ...box, ...center, borderRadius: 8, paddingHorizontal: 12, minHeight: 30 }}
+        hoverStyle={{ backgroundColor: C.hover }} focusVisibleStyle={focus}>
+        <Text style={label}>取消压缩</Text>
+      </Button>}
+    </View>}
     {!!ui.error() && <Text role="status" style={{ ...body, color: "#a33126" }}>{ui.error()}</Text>}
     <View testID="聊天输入框" style={{ ...box, gap: 4, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 16 }}
       focusWithinStyle={{ borderColor: C.ink }}>
@@ -122,6 +138,7 @@ export function Composer(p: ChatProps & { tools: JSX.Element; model: JSX.Element
           color: C.ink, placeholderColor: C.muted }} />
       <View style={{ ...row, gap: 8 }}>
         {p.tools}
+        <ContextPanel ui={ui} mobile={p.mobile} />
         <View style={{ flex: 1, minWidth: 0, alignItems: "flex-end" }}>{p.model}</View>
         <Button accessibilityLabel={ui.sending() ? "停止" : "发送消息"} onPress={ui.sending() ? ui.stop : ui.send}
           disabled={!ui.sending() && (!ui.draft().trim() || ui.changing() || ui.cleared())}

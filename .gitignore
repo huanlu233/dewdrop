@@ -9,5 +9,5 @@ dewdrop.recovery*
 dewdrop.active*
 .env
 .env.*
-README.md
 docs
+AGENTS.md

@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { Button, Input, Select } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import { Icon } from "../Icon";
 import { type NewChatUI } from "./newChat";
 import { body, C, center, focus, row } from "../theme";
@@ -77,29 +77,11 @@ export function PackageField(p: FieldProps) {
 
 export function StartButton(p: FieldProps) {
   const ui = p.ui;
-  return <View style={{ gap: 8 }}>
-    {!!ui.models.items().length && <ModelPicker models={ui.models} onChange={value => ui.models.selected.set(value)} />}
-    <Button accessibilityLabel="开始对话" onPress={ui.start} disabled={ui.busy()} disabledStyle={{ opacity: 0.55 }}
-      style={{ ...row, justifyContent: "space-between", cursor: "pointer", padding: 16,
-        borderRadius: 12, backgroundColor: C.ink }} hoverStyle={{ backgroundColor: "#262626" }}
-      activeStyle={{ backgroundColor: "#383838" }} focusVisibleStyle={focus}>
-      <Text style={{ ...title, color: C.paper }}>开始对话</Text>
-      <Icon name="arrow" size={18} color={C.paper} />
-    </Button>
-  </View>;
-}
-
-export function ModelPicker(p: { models: NewChatUI["models"]; onChange: (value: string) => void;
-  disabled?: boolean; compact?: boolean }) {
-  return <Select accessibilityLabel="对话模型" items={p.models.items()} value={p.models.selected() || null}
-    disabled={p.disabled} onChange={e => p.onChange(e.value ?? '')}
-    trigger={<View style={{ ...box, ...row, minHeight: p.compact ? 34 : 44, gap: 8,
-      paddingHorizontal: p.compact ? 10 : 12, backgroundColor: p.compact ? C.subtle : C.paper }}>
-      {!p.compact && <Text style={caption}>模型</Text>}
-      <Text style={{ ...body, color: C.ink, flex: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>
-        {p.compact ? p.models.choice()?.model ?? "选择模型" : p.models.choice()?.title ?? "选择模型"}
-      </Text>
-      <Icon name="chevron" size={15} />
-    </View>} popupStyle={{ ...box, padding: 4 }}
-    itemStyle={{ ...body, padding: 12, borderRadius: 8 }} />;
+  return <Button accessibilityLabel="开始对话" onPress={ui.start} disabled={ui.busy()} disabledStyle={{ opacity: 0.55 }}
+    style={{ ...row, justifyContent: "space-between", cursor: "pointer", padding: 16,
+      borderRadius: 12, backgroundColor: C.ink }} hoverStyle={{ backgroundColor: "#262626" }}
+    activeStyle={{ backgroundColor: "#383838" }} focusVisibleStyle={focus}>
+    <Text style={{ ...title, color: C.paper }}>开始对话</Text>
+    <Icon name="arrow" size={18} color={C.paper} />
+  </Button>;
 }

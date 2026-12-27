@@ -4,9 +4,7 @@ import { database } from "./sqlite";
 export type KeyValueStorage = {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
   keys(): Promise<string[]>;
-  clear(): Promise<void>;
 };
 
 export type Sidecar = {
@@ -28,85 +26,10 @@ export function parseSidecar(raw: string): Map<string, string> {
   return new Map(entries as [string, string][]);
 }
 
-export function createKeyValueStorage(legacy: KeyValueStorage, files: Sidecar,
-  besideExecutable: boolean): KeyValueStorage {
-  const values = new Map<string, string>();
-  let initialized = false;
-  let queue: Promise<unknown> = Promise.resolve();
-
-  function serialized<T>(operation: () => Promise<T>): Promise<T> {
-    const result = queue.then(operation, operation);
-    queue = result.then(() => undefined, () => undefined);
-    return result;
-  }
-
-  async function save(next: Map<string, string>) {
-    await files.writeLegacy(JSON.stringify(Object.fromEntries(next)));
-    values.clear();
-    for (const [key, value] of next) values.set(key, value);
-  }
-
-  async function initialize() {
-    if (!besideExecutable || initialized) return;
-    const raw = await files.readLegacy();
-    if (raw !== null) {
-      values.clear();
-      for (const [key, value] of parseSidecar(raw)) values.set(key, value);
-    } else {
-      const migrated = new Map<string, string>();
-      for (const key of await legacy.keys()) {
-        if (!key.startsWith("dewdrop.")) continue;
-        const value = await legacy.getItem(key);
-        if (value !== null) migrated.set(key, value);
-      }
-      await save(migrated);
-      // Only remove values successfully migrated from this app.
-      for (const [key, value] of migrated) {
-        if (await legacy.getItem(key) === value) await legacy.removeItem(key);
-      }
-    }
-    initialized = true;
-  }
-
-  return {
-    getItem: key => serialized(async () => {
-      await initialize();
-      return besideExecutable ? values.get(key) ?? null : legacy.getItem(key);
-    }),
-    setItem: (key, value) => serialized(async () => {
-      await initialize();
-      if (besideExecutable) {
-        const next = new Map(values);
-        next.set(key, value);
-        await save(next);
-      } else await legacy.setItem(key, value);
-    }),
-    removeItem: key => serialized(async () => {
-      await initialize();
-      if (besideExecutable) {
-        if (!values.has(key)) return;
-        const next = new Map(values);
-        next.delete(key);
-        await save(next);
-      } else await legacy.removeItem(key);
-    }),
-    keys: () => serialized(async () => {
-      await initialize();
-      return besideExecutable ? [...values.keys()].sort() : legacy.keys();
-    }),
-    clear: () => serialized(async () => {
-      await initialize();
-      if (besideExecutable) await save(new Map());
-      else await legacy.clear();
-    }),
-  };
-}
-
 export const storesBesideExecutable = platform.os === "windows" && appInfo().development === false;
 const files = database("portable");
-export const Storage = createKeyValueStorage(DeviceStorage, files, storesBesideExecutable);
 
-// Snapshot before createKeyValueStorage can initialize, normalize, or remove any source keys.
+// Read old storage only for import and cleanup after an explicit clear.
 export function legacySource(device: KeyValueStorage = DeviceStorage, sidecar: Sidecar = files,
   portable = storesBesideExecutable) {
   return {

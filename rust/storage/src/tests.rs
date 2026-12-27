@@ -30,7 +30,7 @@ fn stage(dir: &TempDir) {
             ["chat",["c","世界","automatic","t","t",null,null,"",false]],
             ["draft",["c","草稿 ' ?\n第二行"]],
             ["snapshot",["c",0,"s","角色卡","角色","独立正文","t",0]],
-            ["preferences",[true,false]]
+            ["preferences",[true,false,false,false,85,50]]
         ]}),
     )
     .unwrap();
@@ -79,6 +79,52 @@ fn rollback_second_message_and_reopen() {
     assert_eq!(after[0][0]["updatedAt"], "now");
     assert_eq!(after[1][0]["content"], "你好");
     assert_eq!(after[1][1]["content"], "回复");
+}
+
+#[test]
+fn upgrade_preserves_v1_history_and_keeps_summaries_separate() {
+    let dir = tempdir().unwrap();
+    let db = Connection::open(dir.path().join(DB)).unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch(
+        "UPDATE migration SET completed=1;
+         INSERT INTO preferences VALUES(1,0,1);
+         INSERT INTO conversations VALUES('c','世界','manual','t','t',NULL,NULL,'',0);
+         INSERT INTO messages VALUES('c',0,'u','user','问','t'),('c',1,'a','assistant','答','t');
+         INSERT INTO drafts VALUES('c','草稿');",
+    )
+    .unwrap();
+    drop(db);
+    run(dir.path(), Request::Check).unwrap();
+    let prefs = request(&dir, json!({"action":"read","ops":[["preferences",[]]]})).unwrap();
+    assert_eq!(
+        prefs[0][0],
+        json!({"id":1,"stream":0,"autoTitle":1,"autoCompress":0,"smartCompress":0,
+            "compressionThreshold":85,"compressionTurns":50})
+    );
+    let before = chat(&dir);
+    assert_eq!(before[0][0]["draft"], "草稿");
+    assert_eq!(before[1][1]["content"], "答");
+    let save = json!({"action":"write","ops":[["summary",["c",1,1,"u","a","摘要"]]]});
+    let summaries =
+        || request(&dir, json!({"action":"read","ops":[["summaries",[null]]]})).unwrap();
+    let mut failed = save.clone();
+    failed["ops"][0][1][5] = json!(" ");
+    assert!(request(&dir, failed).is_err());
+    assert_eq!(summaries(), json!([[]]));
+    assert_eq!(request(&dir, save.clone()).unwrap(), json!([1]));
+    assert_eq!(request(&dir, save).unwrap(), json!([0]));
+    assert_eq!(summaries()[0][0]["content"], "摘要");
+    let edit = json!({"action":"write","ops":[["editSummary",["修正","c",1,1,"u","a","摘要"]]]});
+    let mut wrong = edit.clone();
+    wrong["ops"][0][1][4] = json!("other");
+    assert_eq!(request(&dir, wrong).unwrap(), json!([0]));
+    assert_eq!(request(&dir, edit.clone()).unwrap(), json!([1]));
+    assert_eq!(request(&dir, edit).unwrap(), json!([0]));
+    assert_eq!(summaries()[0][0]["content"], "修正");
+    assert_eq!(chat(&dir), before);
+    request(&dir, json!({"action":"write","ops":[["removeChat",["c"]]]})).unwrap();
+    assert_eq!(summaries(), json!([[]]));
 }
 
 #[test]
@@ -168,7 +214,7 @@ fn invalid_foreign_keys_versions_and_unnamed_operations_fail_closed() {
         assert!(request(&dir, json!({"action":"write","ops":[op]})).is_err());
     }
     let db = live(&root.join(DB)).unwrap();
-    db.pragma_update(None, "user_version", 2).unwrap();
+    db.pragma_update(None, "user_version", 3).unwrap();
     assert_eq!(run(root, Request::Check).unwrap_err(), INCOMPATIBLE);
     assert!(directory("trial-../data", None).is_err());
     assert!(directory("device", None).is_err());
