@@ -86,6 +86,6 @@ export function createNewChatUI(onStart: (chat: StoredConversation) => void) {
     } catch (e) { fail(e); } finally { busy.set(false); }
   }
   return { name, file, error, locked, summary, draft, category, query, open, available, filtered,
-    toggle, choose, close, confirm, pick, clear, busy, models, start };
+    toggle, choose, close, confirm, pick, clear, busy, start };
 }
 export type NewChatUI = ReturnType<typeof createNewChatUI>;

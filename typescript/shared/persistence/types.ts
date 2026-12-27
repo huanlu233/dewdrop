@@ -19,6 +19,14 @@ export type ConversationMessage = {
   createdAt: string;
 };
 
+export type ConversationSummary = {
+  firstTurn: number;
+  lastTurn: number;
+  firstMessageId: string;
+  lastMessageId: string;
+  content: string;
+};
+
 export type StoredCardSnapshot = {
   id: string;
   category: CardCategory;
@@ -39,6 +47,7 @@ export type StoredConversation = {
   officialSystemPrompt: string;
   cardSnapshots: StoredCardSnapshot[];
   messages: ConversationMessage[];
+  summaries: ConversationSummary[];
   draft: string;
   archived?: boolean;
 };
@@ -52,7 +61,10 @@ export type ConversationCreation = {
   packageCards?: readonly Pick<StoredCard, "category" | "name" | "content">[];
 };
 
-export type ChatPreferences = { stream: boolean; autoTitle: boolean };
+export const compressionDefaults = {
+  autoCompress: false, smartCompress: false, compressionThreshold: 85, compressionTurns: 50,
+};
+export type ChatPreferences = { stream: boolean; autoTitle: boolean } & typeof compressionDefaults;
 
 export type ModelLimits = {
   context?: number;
@@ -101,6 +113,9 @@ export interface Persistence {
   getChat(id: string): Promise<StoredConversation | undefined>;
   insertChat(chat: StoredConversation): Promise<void>;
   changeChat(before: StoredConversation, change: ChatChange, time: string): Promise<void>;
+  saveDraft(id: string, draft: string, time: string): Promise<void>;
+  appendSummary(id: string, summary: ConversationSummary): Promise<void>;
+  editSummary(id: string, before: ConversationSummary, content: string): Promise<void>;
   removeChats(ids: string[]): Promise<number>;
   archive(ids: string[], archived: boolean): Promise<number>;
   clearChats(): Promise<number>;

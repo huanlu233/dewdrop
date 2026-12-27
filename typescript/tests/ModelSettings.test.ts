@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open, database as inspect } from "./sqliteDriver";
 import { expectedVersion } from "./expectedVersion";
 
 const models = JSON.stringify({ data: [
@@ -7,7 +8,7 @@ const models = JSON.stringify({ data: [
   { id: "model-a", context_length: 128000 },
 ] });
 const storage = { "dewdrop.welcome.v1": "done" };
-const appWithModels = (entry = "../App.tsx") => open(entry, { platform: "windows", width: 920, height: 880, storage,
+const appWithModels = (entry = "./DesktopHarness.tsx") => open(entry, { platform: "windows", width: 920, height: 880, storage,
   network: { "GET https://models.example/v1/models": { status: 200, body: models } } });
 
 async function openEditor(app: Awaited<ReturnType<typeof appWithModels>>, add = true) {
@@ -31,11 +32,11 @@ test("模型 API 拉取多选、保存并配置上游参数", async () => {
   await app.press("模型 model-a");
   await app.press("保存配置");
   await app.waitFor("模型服务 · model-z");
-  const persisted = JSON.parse(app.storage()["dewdrop.models.config.v1"] ?? "{}");
+  const persisted = (await inspect(app));
   expect(persisted.providers).toHaveLength(2);
-  expect(persisted.providers.every((item: { context: number; maxTokens: number }) =>
-    item.context > 0 && item.maxTokens > 0)).toBe(true);
-  expect(Object.values(app.storage()).join("\n").includes("secret-value-for-test")).toBe(false);
+  expect(persisted.providers.every(item =>
+    (item.context ?? 0) > 0 && (item.maxTokens ?? 0) > 0)).toBe(true);
+  expect(JSON.stringify(persisted).includes("secret-value-for-test")).toBe(false);
 });
 
 test("编辑、设为默认、删除配置并保持密钥脱敏", async () => {
@@ -90,7 +91,7 @@ test("关于页显示版本与数据说明", async () => {
 });
 
 test("修改接口地址前必须确认替换密钥", async () => {
-  const app = await open("../App.tsx", { platform: "windows", width: 920, height: 880, storage,
+  const app = await open("./DesktopHarness.tsx", { platform: "windows", width: 920, height: 880, storage,
     network: { "GET https://models.example/v1/models": { status: 200, body: models } } });
   await openEditor(app);
   await app.type("配置名称", "服务");
@@ -111,7 +112,7 @@ test("修改接口地址前必须确认替换密钥", async () => {
 });
 
 test("手机最小尺寸支持添加和手动填写模型", async () => {
-  const app = await appWithModels("../MobilePreview.tsx");
+  const app = await appWithModels("./PreviewHarness.tsx");
   await app.setViewport(375, 600);
   await app.press("设置");
   await app.press("模型与 API");

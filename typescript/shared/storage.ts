@@ -1,12 +1,30 @@
 import { serialized } from "./persistence/session";
 import { copyConversation, id, isCategory, now, validCard } from "./persistence/records";
 import { cardCategories, changedChat, type StoredCard, type StoredConversation, type ConversationCreation,
-  type ChatChange, type ChatPreferences, type CardCategory, type StoredCardSnapshot, type Persistence } from "./persistence/types";
+  type ChatChange, type ChatPreferences, type CardCategory, type StoredCardSnapshot, type Persistence,
+  type ConversationSummary } from "./persistence/types";
 
 export { cardCategories, type StoredCard, type StoredConversation, type StoredCardSnapshot, type ConversationRole,
-  type CardCategory, type ConversationMessage, type ConversationCreation, type ChatPreferences } from "./persistence/types";
+  type CardCategory, type ConversationMessage, type ConversationCreation, type ChatPreferences,
+  type ConversationSummary } from "./persistence/types";
 
 const clearListeners = new Set<() => void>();
+const compressionListeners = new Set<(id?: string) => void>();
+const summaryListeners = new Set<(id: string, summaries: ConversationSummary[]) => void>();
+
+export function onSummariesChanged(listener: (id: string, summaries: ConversationSummary[]) => void) {
+  summaryListeners.add(listener);
+  return () => { summaryListeners.delete(listener); };
+}
+
+export function onCompressionInvalidated(listener: (id?: string) => void) {
+  compressionListeners.add(listener);
+  return () => { compressionListeners.delete(listener); };
+}
+
+function invalidateCompression(id?: string) {
+  for (const listener of compressionListeners) listener(id);
+}
 
 export function getChatPreferences(): Promise<ChatPreferences> {
   return serialized(db => db.readPreferences());
@@ -15,8 +33,12 @@ export function getChatPreferences(): Promise<ChatPreferences> {
 export function updateChatPreferences(patch: Partial<ChatPreferences>): Promise<ChatPreferences> {
   return serialized(async db => {
     const current = await db.readPreferences();
-    const next = { stream: patch.stream ?? current.stream, autoTitle: patch.autoTitle ?? current.autoTitle };
+    const next = { ...current, ...patch };
     await db.savePreferences(next);
+    if (current.autoCompress !== next.autoCompress || current.smartCompress !== next.smartCompress ||
+        current.compressionThreshold !== next.compressionThreshold || current.compressionTurns !== next.compressionTurns) {
+      invalidateCompression();
+    }
     return next;
   });
 }
@@ -98,7 +120,7 @@ export async function createConversation(input: ConversationCreation = {}): Prom
       id: id("chat"), title, titleMode: input.title?.trim() ? "manual" : "automatic",
       createdAt: timestamp, updatedAt: timestamp, modelProfileId: input.modelProfileId ?? null,
       modelId: input.modelId ?? null, officialSystemPrompt: input.officialSystemPrompt ?? "",
-      cardSnapshots: snapshot, messages: [], draft: "",
+      cardSnapshots: snapshot, messages: [], summaries: [], draft: "",
     };
     await db.insertChat(conversation);
     return copyConversation(conversation);
@@ -113,12 +135,18 @@ function updateConversation(conversationId: string,
     const change = await update(chat, db);
     const time = now();
     await db.changeChat(chat, change, time);
+    if (change.kind === "binding") invalidateCompression(chat.id);
     return changedChat(chat, change, time);
   });
 }
 
 export function updateConversationDraft(conversationId: string, draft: string): Promise<StoredConversation> {
   return updateConversation(conversationId, () => ({ kind: "draft", draft }));
+}
+
+// Typing only needs a write. Load the full conversation once at send time.
+export function saveTypingDraft(id: string, draft: string) {
+  return serialized(db => db.saveDraft(id, draft, now()));
 }
 
 export function updateConversationModel(conversationId: string, modelProfileId: string | null,
@@ -151,6 +179,41 @@ export async function deleteConversation(conversationId: string): Promise<boolea
   return (await deleteConversations([conversationId])) > 0;
 }
 
+// Only the short validation and commit run on the storage queue. New turns and drafts may
+// arrive during generation, so never replace the conversation with the request snapshot.
+export function saveConversationSummary(source: StoredConversation, summary: ConversationSummary, signal: AbortSignal,
+  manual = false) {
+  return serialized(async db => {
+    const current = await db.getChat(source.id);
+    if (!current || (!manual && !(await db.readPreferences()).autoCompress) || signal.aborted) return false;
+    if (current.modelProfileId !== source.modelProfileId || current.modelId !== source.modelId ||
+        current.summaries.length !== source.summaries.length ||
+        source.summaries.some((s, i) => s.content !== current.summaries[i].content) ||
+        (current.summaries.at(-1)?.lastTurn ?? 0) + 1 !== summary.firstTurn ||
+        source.messages.some((before, i) => {
+          const after = current.messages[i];
+          return before.id !== after?.id || before.role !== after.role || before.content !== after.content;
+        })) throw new Error("对话已变更，已保留原文");
+    await db.appendSummary(source.id, summary);
+    const summaries = [...current.summaries, summary];
+    for (const listener of summaryListeners) listener(source.id, summaries);
+    return true;
+  });
+}
+
+export function editConversationSummary(id: string, before: ConversationSummary, text: string) {
+  return serialized(async db => {
+    const content = text.trim();
+    if (!content) throw new Error("摘要不能为空");
+    const current = await db.getChat(id);
+    if (!current) throw new Error("找不到此对话");
+    await db.editSummary(id, before, content);
+    invalidateCompression(id);
+    const summaries = current.summaries.map(s => s.firstTurn === before.firstTurn ? { ...s, content } : s);
+    for (const listener of summaryListeners) listener(id, summaries);
+  });
+}
+
 export function onConversationsCleared(listener: () => void): () => void {
   clearListeners.add(listener);
   return () => { clearListeners.delete(listener); };
@@ -159,20 +222,26 @@ export function onConversationsCleared(listener: () => void): () => void {
 export function clearAllConversations(): Promise<number> {
   return serialized(async db => {
     const count = await db.clearChats();
+    invalidateCompression();
     for (const listener of [...clearListeners]) listener();
     return count;
   });
 }
 
 export function deleteConversations(ids: readonly string[]): Promise<number> {
-  return serialized(db => db.removeChats([...new Set(ids)]));
+  return serialized(async db => {
+    const unique = [...new Set(ids)];
+    const count = await db.removeChats(unique);
+    for (const id of unique) invalidateCompression(id);
+    return count;
+  });
 }
 
 export function setConversationsArchived(ids: readonly string[], archived: boolean): Promise<number> {
   return serialized(db => db.archive([...new Set(ids)], archived));
 }
 
-function escapeXml(value: string): string {
+export function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
@@ -183,7 +252,7 @@ const promptSections: readonly { category: CardCategory; section: string; item: 
   { category: "补充卡", section: "supplement_cards", item: "supplement_card" },
 ];
 
-export function buildStructuredSystemPrompt(officialPrompt: string, snapshots: readonly StoredCardSnapshot[]): string {
+export function systemPromptParts(officialPrompt: string, snapshots: readonly StoredCardSnapshot[]) {
   const parts = [`<official_system_prompt>\n${escapeXml(officialPrompt)}\n</official_system_prompt>`];
   for (const group of promptSections) {
     const items = snapshots.filter(snapshot => snapshot.category === group.category).sort((a, b) => a.order - b.order);
@@ -194,7 +263,11 @@ export function buildStructuredSystemPrompt(officialPrompt: string, snapshots: r
     });
     parts.push(`<${group.section}>${content.length ? `\n${content.join("\n\n")}\n` : ""}</${group.section}>`);
   }
-  return parts.join("\n\n");
+  return parts;
+}
+
+export function buildStructuredSystemPrompt(officialPrompt: string, snapshots: readonly StoredCardSnapshot[]): string {
+  return systemPromptParts(officialPrompt, snapshots).join("\n\n");
 }
 
 export function conversationSystemPrompt(conversation: StoredConversation): string {

@@ -24,6 +24,7 @@ export function validConversation(value: unknown): value is StoredConversation {
   return typeof chat.id === "string" && !!chat.id && typeof chat.title === "string" &&
     (chat.titleMode === "automatic" || chat.titleMode === "manual") && typeof chat.createdAt === "string" &&
     typeof chat.updatedAt === "string" && Array.isArray(chat.cardSnapshots) && Array.isArray(chat.messages) &&
+    (chat.summaries === undefined || (Array.isArray(chat.summaries) && !chat.summaries.length)) &&
     typeof chat.draft === "string" && chat.cardSnapshots.every(validSnapshot) && chat.messages.every(validMessage) &&
     (chat.archived === undefined || typeof chat.archived === "boolean") &&
     (chat.modelProfileId === null || typeof chat.modelProfileId === "string" || chat.modelProfileId === undefined) &&
@@ -53,5 +54,6 @@ export function copyConversation(conversation: StoredConversation): StoredConver
   return { ...conversation, modelProfileId: conversation.modelProfileId ?? null,
     modelId: conversation.modelId ?? null, officialSystemPrompt: conversation.officialSystemPrompt ?? "",
     cardSnapshots: conversation.cardSnapshots.map(item => ({ ...item })),
+    summaries: (conversation.summaries ?? []).map(item => ({ ...item })),
     messages: conversation.messages.map(item => ({ ...item })) };
 }

@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open, database as inspect } from "./sqliteDriver";
 import { getConversationExtensions, registerConversationExtension } from "../shared/chat/conversationExtensions";
 
 const time = "2026-12-20T08:00:00.000Z";
@@ -39,7 +40,7 @@ for (const mobile of [false, true]) {
     const toast = app.layout("聊天提示")!;
     expect(toast.y + toast.height).toBe(height - 24);
     expect(Math.abs(mobile ? toast.x * 2 + toast.width - width : toast.x + toast.width - width + 24) <= 1).toBe(true);
-    expect(JSON.parse(app.storage()["dewdrop.storage.v1"]).conversations[0].title).toBe("林间夜话");
+    expect((await inspect(app)).conversations[0].title).toBe("林间夜话");
   });
 
   test(platform + " 强度滑块、模型列表切换与选中状态", async () => {
@@ -91,12 +92,22 @@ test("手机窄屏下长模型名不能挤出发送和关闭按钮", async () =>
   await app.waitFor(long);
   expect(app.layout("发送消息")?.x).toBe(255);
   expect(app.layout("模型与思考强度")!.x >= 73).toBe(true);
+  const meter = app.layout("上下文详情")!;
+  expect(meter.x + meter.width <= app.layout("模型与思考强度")!.x).toBe(true);
+  await app.press("上下文详情");
+  await app.waitFor("上下文用量");
+  const button = app.layout("手动压缩")!;
+  expect(button.x + button.width <= 320 && button.y + button.height <= 568).toBe(true);
+  await app.press("关闭详情");
   await app.press("模型与思考强度");
   expect(app.layout("关闭模型选择")?.x).toBe(272);
   await app.press("打开模型列表");
   await app.press("模型 测试 · 服务 · model-2");
   await app.press("关闭模型选择");
   expect(app.shows("model-2")).toBe(true);
+  await app.press("上下文详情");
+  await app.waitFor("上下文用量");
+  expect(app.enabled("手动压缩")).toBe(false);
 });
 
 test("选择关时显式请求关闭推理", async () => {

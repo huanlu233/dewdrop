@@ -32,11 +32,10 @@ function Test() {
     mode.set("switched");
   }
   return <View style={{ flex: 1 }}>
-    {mode() ? <StorageStartup home={Home} rehearsal={mode() !== "switched" && mode() !== "standard"} db={simulated} /> :
+    {mode() ? <StorageStartup home={Home} db={simulated} /> :
       <View>
         <Button accessibilityLabel="切换后" onPress={() => void switched()}><Text>切换后</Text></Button>
         <Button accessibilityLabel="切换前" onPress={() => mode.set("failure")}><Text>切换前</Text></Button>
-        <Button accessibilityLabel="演练" onPress={() => mode.set("trial")}><Text>演练</Text></Button>
         <Button accessibilityLabel="普通" onPress={() => mode.set("standard")}><Text>普通</Text></Button>
       </View>}
   </View>;

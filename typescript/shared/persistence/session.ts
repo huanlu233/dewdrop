@@ -1,8 +1,7 @@
 import type { Persistence } from "./types";
-import { jsonPersistence } from "./json";
-import { Storage, storesBesideExecutable } from "./appStorage";
+import { storesBesideExecutable } from "./appStorage";
 
-let current: Persistence | undefined = jsonPersistence(Storage);
+let current: Persistence | undefined;
 let queue = Promise.resolve();
 
 // A business operation owns the queue through read/modify/commit. Network I/O
@@ -20,19 +19,14 @@ export function serialized<T>(work: (db: Persistence) => Promise<T>): Promise<T>
   });
 }
 
-let usingSqlite = false;
-export function usesSqlite() { return usingSqlite; }
-
 export function storageLocation() {
-  if (usingSqlite) return storesBesideExecutable ? "程序目录旁的 dewdrop.sqlite3" : "本机应用私有目录 · SQLite";
-  return storesBesideExecutable ? "程序目录旁的 dewdrop-data.json" : "本机应用存储";
+  return storesBesideExecutable ? "程序目录旁的 dewdrop.sqlite3" : "本机应用私有目录 · SQLite";
 }
 
-export function initializeStorage(open: () => Promise<Persistence>, sqlite = true) {
+export function initializeStorage(open: () => Promise<Persistence>) {
   return enqueue(async () => {
     current = undefined;
     current = await open();
-    usingSqlite = sqlite;
   });
 }
 

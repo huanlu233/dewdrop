@@ -94,7 +94,7 @@ foreach ($name in $Packages) {
             throw "Installed $relative differs from the original NSH package"
         }
     }
-    # Never forward a test launch to the user's running instance. Preserve the migration switch.
+    # Never forward a test launch to the user's running instance.
     $info.id = 'com.example.dewdrop.test' + [guid]::NewGuid().ToString('N')
     if (!$Standard) { $info.id += '.rehearsal' }
     [IO.File]::WriteAllText("$app/nsh/app.json", ($info | ConvertTo-Json -Compress))
@@ -133,11 +133,6 @@ foreach ($name in $Packages) {
                 throw "Portable data written to $location instead of the executable directory"
             }
         }
-        if ($Standard) {
-            if ((Test-Path $db) -or (Test-Path "$app/dewdrop.active")) { throw 'Unexpected migration' }
-            if ([IO.File]::ReadAllText($sidecar) -cne $raw) { throw 'Restart changed the portable data' }
-            continue
-        }
         if (!(Test-Path $db) -or !(Test-Path "$app/dewdrop.active")) { throw "Migration failed in $app" }
         if ([IO.File]::ReadAllText($backup) -cne $raw) { throw 'Recovery copy differs from original' }
         if ($pass -eq 1) {
@@ -149,16 +144,26 @@ foreach ($name in $Packages) {
             Rename-Item -LiteralPath "$app/dewdrop.active" -NewName 'first-pass.active'
         } elseif ((Get-FileHash $db).Hash -ne $hash) { throw 'Restart modified database' }
     }
-    if ($Standard) {
-        # Exercise an actual write via the official runner, then verify its on-disk location.
-        [IO.File]::WriteAllText($sidecar, '{}')
+    if ([IO.File]::ReadAllText($sidecar) -cne '{invalid legacy source') { throw 'Restart changed legacy data' }
+
+    # Exercise first launch and a real write in a separate, empty installation.
+    $fresh = Join-Path $work.FullName "$name-clean"
+    Expand-Archive -LiteralPath $zip -DestinationPath $fresh
+    $clean = Join-Path $fresh 'dewdrop'
+    $info.id = 'com.example.dewdrop.test' + [guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText("$clean/nsh/app.json", ($info | ConvertTo-Json -Compress))
+    $launch.FilePath = Join-Path $clean 'dewdrop.exe'
+    foreach ($pass in 1,2) {
         $process = Start-Process @launch
         try {
-            foreach ($step in '欢迎使用 Dewdrop','从仓库管理卡片','对话彼此独立','连接模型服务') {
-                $window = Wait-DewdropWindow $process $step
-                $label = if ($step -eq '连接模型服务') { '跳过模型配置' } else { '下一步' }
-                $button = Find-DewdropControl $window $label
-                $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            if ($pass -eq 1) {
+                foreach ($step in '欢迎使用 Dewdrop','从仓库管理卡片','对话彼此独立','连接模型服务') {
+                    $window = Wait-DewdropWindow $process $step
+                    if (!(Test-Path "$clean/dewdrop.sqlite3")) { throw 'No database at startup' }
+                    $label = if ($step -eq '连接模型服务') { '跳过模型配置' } else { '下一步' }
+                    $button = Find-DewdropControl $window $label
+                    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                }
             }
             $null = Wait-DewdropWindow $process
             if (!$process.CloseMainWindow()) { throw 'Closing welcome window failed' }
@@ -166,8 +171,9 @@ foreach ($name in $Packages) {
         } finally {
             if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
         }
-        $saved = Get-Content -LiteralPath $sidecar -Raw | ConvertFrom-Json
-        if ($saved.'dewdrop.welcome.v1' -cne 'done') { throw 'Welcome state missing beside the executable' }
+        if ((Test-Path "$clean/dewdrop-data.json") -or (Test-Path "$clean/dewdrop.recovery.json")) {
+            throw 'Unexpected JSON storage on clean install'
+        }
     }
     Write-Output "$name$suffix ZIP, storage, single-instance restore, close and restart OK"
 }

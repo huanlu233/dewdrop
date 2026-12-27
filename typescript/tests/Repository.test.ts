@@ -1,25 +1,33 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open, database } from "./sqliteDriver";
 
-for (const entry of ["../App.tsx", "../MobilePreview.tsx"]) {
-  test(entry + " 引导可进入模型与 API 配置", async () => {
-    const mobile = entry === "../MobilePreview.tsx";
-    const app = await open(entry, { platform: "windows", width: 920, height: 720,
-      storage: { "dewdrop.welcome.v1": "pending" } });
-    await app.waitFor("欢迎使用 Dewdrop");
-    for (let index = 0; index < 3; index++) await app.press("下一步");
-    await app.press("配置模型");
-    await app.press(mobile ? "添加" : "添加配置");
-    await app.waitFor("API 地址");
-    expect(app.storage()["dewdrop.welcome.v1"]).toBe("done");
+const card = { id: "c", category: "角色卡", name: "守夜人", content: "钟楼正文", description: "守护钟楼",
+  createdAt: "2026-01-01", updatedAt: "2026-01-01" };
+const storage = { "dewdrop.welcome.v1": "done",
+  "dewdrop.storage.v1": JSON.stringify({ version: 1, cards: [card], conversations: [] }) };
+
+for (const entry of ["./DesktopHarness.tsx", "./PreviewHarness.tsx"]) {
+  const options = { platform: "windows", width: 920, height: 720, storage } as const;
+
+  test(entry + " 仓库可查看从旧数据迁入的卡片正文", async () => {
+    const app = await open(entry, options);
+    await app.press("仓库");
+    await app.waitFor("守夜人");
+    await app.press("守夜人");
+    await app.waitFor("钟楼正文");
+    expect((await database(app)).cards).toEqual([card]);
   });
 
-  test(entry + " 首次引导可跳过模型配置并记住选择", async () => {
-    const app = await open(entry, { platform: "windows", width: 920, height: 720,
-      storage: { "dewdrop.welcome.v1": "pending" } });
-    await app.waitFor("欢迎使用 Dewdrop");
-    for (let index = 0; index < 3; index++) await app.press("下一步");
-    await app.press("稍后配置");
-    await app.waitFor("开始使用");
-    expect(app.storage()["dewdrop.welcome.v1"]).toBe("done");
+  test(entry + " 删除迁入的卡片后重启不再从旧来源补回", async () => {
+    const app = await open(entry, options);
+    await app.press("仓库");
+    await app.waitFor("删除 守夜人");
+    await app.press("删除 守夜人");
+    await app.waitFor("确认删除");
+    await app.press("确认删除");
+    await app.waitFor("已删除「守夜人」");
+    const restarted = await open(entry, options, app);
+    expect((await database(restarted)).cards).toEqual([]);
+    expect(restarted.storage()["dewdrop.storage.v1"]).toBe(storage["dewdrop.storage.v1"]);
   });
 }

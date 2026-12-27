@@ -1,9 +1,9 @@
 import { legacySource, parseSidecar } from "./appStorage";
-import { isDatabaseEnvelope, key, legacyKey, migrateLegacy, preferencesKey, welcomeKey, withoutLegacyChats } from "./json";
+import { isDatabaseEnvelope, key, legacyKey, migrateLegacy, preferencesKey, welcomeKey, withoutLegacyChats } from "./legacyRecords";
 import { modelKeys, parseModels, verifyCredentials } from "./models";
 import { copyConversation, validCard, validConversation } from "./records";
 import { importOps, sqlitePersistence, type Database } from "./sqlite";
-import type { DataSet, Persistence, StoredCard, StoredConversation } from "./types";
+import { compressionDefaults, type DataSet, type Persistence, type StoredCard, type StoredConversation } from "./types";
 
 function parse(raw: string, label: string): unknown {
   try { return JSON.parse(raw); }
@@ -18,7 +18,7 @@ function readRecords(values: Map<string, string>) {
   const raw = values.get(key);
   if (raw === undefined) {
     const old = values.get(legacyKey);
-    return old === undefined ? { cards: [], conversations: [] } : migrateLegacy(parse(old, "旧数据"), true);
+    return old === undefined ? { cards: [], conversations: [] } : migrateLegacy(parse(old, "旧数据"));
   }
   const data = parse(raw, "存储");
   if (!isDatabaseEnvelope(data)) throw new Error("存储版本不兼容或列表损坏");
@@ -60,10 +60,11 @@ export async function decodeSource(raw: string): Promise<DataSet> {
   const welcome = values.get(welcomeKey);
   if (welcome !== undefined && welcome !== "done") throw new Error("引导状态无效");
   const models = parseModels(values.get(modelKeys.config) ?? null, values.get(modelKeys.secrets) ?? null,
-    values.get(modelKeys.key) ?? null, true);
+    values.get(modelKeys.key) ?? null);
   await verifyCredentials(models);
   return { cards, conversations: conversations.map(c => ({ ...c, archived: !!c.archived })), models,
-    preferences: { stream: prefs.stream ?? true, autoTitle: prefs.autoTitle ?? true }, welcomed: welcome === "done" };
+    preferences: { stream: prefs.stream ?? true, autoTitle: prefs.autoTitle ?? true, ...compressionDefaults },
+    welcomed: welcome === "done" };
 }
 
 // Ignore the property insertion order of SQL rows, never the order of arrays.
@@ -78,6 +79,7 @@ async function verify(db: Database, expected: DataSet, staged: Persistence) {
   const counts = {
     cards: cards.length, conversations: conversations.length,
     messages: conversations.reduce((n, c) => n + c.messages.length, 0),
+    summaries: 0,
     snapshots: conversations.reduce((n, c) => n + c.cardSnapshots.length, 0),
     drafts: conversations.filter(c => c.draft).length, providers: providers.length,
     models: providers.reduce((n, p) => n + p.modelIds.length, 0),

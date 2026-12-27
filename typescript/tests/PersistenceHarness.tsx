@@ -24,8 +24,8 @@ async function rejected(task: () => Promise<unknown>) {
   return false;
 }
 
-async function business(sqlite: boolean) {
-  if (sqlite) await open();
+async function business() {
+  await open();
   const c = await saveRepositoryCard({ name: "角色", category: "角色卡", content: "中文\n正文 ' ? ;", description: "" });
   const chat = await createConversation({ cardIds: [c.id], officialSystemPrompt: "系统" });
   await saveRepositoryCard({ ...c, content: "已更新" });
@@ -37,7 +37,7 @@ async function business(sqlite: boolean) {
   await Promise.all([updateConversationDraft(chat.id, "初稿"), updateConversationModel(chat.id, "p", "m"),
     updateConversationDraft(chat.id, "最终\n草稿 🐦"), updateChatPreferences({ stream: false })]);
   await finishWelcome();
-  if (sqlite) await open();
+  await open();
   const saved = await getConversation(chat.id);
   ensure(saved?.draft === "最终\n草稿 🐦" && saved.modelId === "m" && saved.cardSnapshots[0].content === c.content, "草稿与快照");
   ensure((await listRepositoryCards()).length === 0 && await hasWelcomed(), "仓库与引导");
@@ -54,7 +54,7 @@ async function business(sqlite: boolean) {
   await saveModelProvider(p);
   ensure(await rejected(() => saveModelProvider({ ...p, apiKey: "", baseUrl: "https://other.example" })), "跨地址密钥保护");
   await setActiveModel("p", "n");
-  if (sqlite) await open();
+  await open();
   const latest = (await listConversations())[0];
   ensure(latest.archived && latest.title === "手动" && latest.messages.length === 4, "归档重开");
   const active = await getActiveModelProvider();
@@ -64,11 +64,32 @@ async function business(sqlite: boolean) {
   await removeModelProvider("p");
   ensure(!await getActiveModelProvider(), "删除配置");
   ensure(await clearAllConversations() === 1, "清空");
-  if (sqlite) await open();
+  await open();
   ensure(!(await getConversation(chat.id)) && await hasWelcomed(), "清空后重开");
 }
 
+// Produce a legacy fixture from real encrypted credentials and a separate SQLite store.
+async function seed() {
+  await initializeStorage(() => openSqlite(database("trial-" + crypto.randomUUID())));
+}
+
+async function snapshotLegacy() {
+  await serialized(async store => {
+    const models = await store.readModels();
+    await Storage.setItem("dewdrop.storage.v1", JSON.stringify({
+      version: 1, cards: await store.listCards(), conversations: await store.listChats(),
+    }));
+    if (models.key) {
+      await Storage.setItem("dewdrop.models.crypto-key.v1", models.key);
+      await Storage.setItem("dewdrop.models.config.v1", JSON.stringify({ ...models.config, secrets: models.secrets }));
+    }
+    await Storage.setItem("dewdrop.chatPreferences.v1", JSON.stringify(await store.readPreferences()));
+    if (await store.hasWelcomed()) await Storage.setItem("dewdrop.welcome.v1", "done");
+  });
+}
+
 async function migration() {
+  await seed();
   const card = await saveRepositoryCard({ category: "世界书", name: "A", content: "原始", description: "说明" });
   const chat = await createConversation({ cardIds: [card.id], modelId: "m", modelProfileId: "p",
     packageCards: [{ category: "补充卡", name: "B", content: "补充" }] });
@@ -80,6 +101,7 @@ async function migration() {
   await finishWelcome();
   await updateChatPreferences({ autoTitle: false });
   await Storage.setItem("dewdrop.storage.v1.corrupt.old", "不可当正常数据");
+  await snapshotLegacy();
   const raw = await source.snapshot();
   const interrupted = { ...db, publish: async () => { throw new Error("模拟断电"); } };
   ensure(await rejected(() => openSqlite(interrupted, source)), "中断");
@@ -123,7 +145,9 @@ async function failTurn() {
 }
 
 async function duringMigration() {
+  await seed();
   const chat = await createConversation();
+  await snapshotLegacy();
   const raw = await source.snapshot();
   let reads = 0;
   const changed = { ...source, snapshot: async () => ++reads === 1 ? raw : "{}" };
@@ -145,8 +169,7 @@ function Harness() {
     void task().then(() => result.set("passed")).catch(e => result.set("failed " + String(e)));
   }
   return <View>
-    <Button accessibilityLabel="json" onPress={() => run(() => business(false))}><Text>JSON</Text></Button>
-    <Button accessibilityLabel="sqlite" onPress={() => run(() => business(true))}><Text>SQLite</Text></Button>
+    <Button accessibilityLabel="sqlite" onPress={() => run(business)}><Text>SQLite</Text></Button>
     <Button accessibilityLabel="migrate" onPress={() => run(migration)}><Text>迁移</Text></Button>
     <Button accessibilityLabel="rollback" onPress={() => run(failTurn)}><Text>回滚</Text></Button>
     <Button accessibilityLabel="queue" onPress={() => run(duringMigration)}><Text>排队</Text></Button>

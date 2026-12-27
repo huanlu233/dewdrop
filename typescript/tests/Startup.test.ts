@@ -6,36 +6,34 @@ const raw = JSON.stringify({ version: 1, conversations: [], cards: [{ id: "c", n
 const start = (value = raw) => open("./StartupHarness.tsx", { storage: { [key]: value } });
 const sqlite = "本机应用私有目录 · SQLite";
 
-test("普通包不主动迁移旧来源", async () => {
+test("正式包首次启动迁移旧数据并使用 SQLite", async () => {
   const app = await start();
   await app.press("普通");
   await app.waitFor("演练卡");
-  expect(app.shows("本机应用存储")).toBe(true);
+  expect(app.shows(sqlite)).toBe(true);
   expect(app.storage()[key]).toBe(raw);
 });
 
-for (const choice of ["重试", "继续使用完整旧数据"]) {
-  test("切换前失败允许" + choice, async () => {
-    const app = await start();
-    await app.press("切换前");
-    await app.waitFor("模拟空间不足");
-    expect(app.shows("演练卡")).toBe(false);
-    await app.press(choice);
-    await app.waitFor("演练卡");
-    expect(app.shows(choice === "重试" ? sqlite : "本机应用存储")).toBe(true);
-    expect(app.storage()[key]).toBe(raw);
-  });
-}
+test("SQLite 导入失败时重试，不回退到旧存储", async () => {
+  const app = await start();
+  await app.press("切换前");
+  await app.waitFor("模拟空间不足");
+  expect(app.shows("演练卡")).toBe(false);
+  await app.press("重试");
+  await app.waitFor("演练卡");
+  expect(app.shows(sqlite)).toBe(true);
+  expect(app.storage()[key]).toBe(raw);
+});
 
-test("损坏的旧数据禁止回退到自动修复适配器", async () => {
+test("损坏的旧数据阻止启动并保留原始数据", async () => {
   const app = await start("bad-json");
-  await app.press("演练");
+  await app.press("普通");
   await app.waitFor("无法打开本机数据");
   expect(app.shows("继续使用完整旧数据")).toBe(false);
   expect(app.storage()[key]).toBe("bad-json");
 });
 
-test("切换后普通包遇到损坏只允许重试或确认恢复并展示副本时间", async () => {
+test("SQLite 损坏时只允许重试或确认恢复迁移副本", async () => {
   const app = await start();
   await app.press("切换后");
   await app.waitFor("模拟数据库损坏");

@@ -49,6 +49,19 @@ fn statement(name: &str) -> Result<&'static str> {
         "chat" => "INSERT INTO conversations VALUES (?,?,?,?,?,?,?,?,?)",
         "snapshot" => "INSERT INTO conversation_snapshots VALUES (?,?,?,?,?,?,?,?)",
         "message" => "INSERT INTO messages VALUES (?,?,?,?,?,?)",
+        "summary" => {
+            "INSERT INTO conversation_summaries
+             SELECT ?1,?2,?3,?4,?5,?6
+             WHERE ?2=(SELECT coalesce(max(lastTurn),0)+1 FROM conversation_summaries WHERE conversationId=?1)
+             AND EXISTS (SELECT 1 FROM messages a JOIN messages b ON a.conversationId=b.conversationId
+                         WHERE a.conversationId=?1 AND a.id=?4 AND b.id=?5 AND a.sequence<b.sequence
+                         AND a.role='user' AND b.role='assistant')"
+        }
+        "editSummary" => {
+            "UPDATE conversation_summaries SET content=?1
+             WHERE conversationId=?2 AND firstTurn=?3 AND lastTurn=?4
+             AND firstMessageId=?5 AND lastMessageId=?6 AND content=?7"
+        }
         "draft" => {
             "INSERT INTO drafts VALUES (?,?) ON CONFLICT(conversationId) DO UPDATE SET draft=excluded.draft"
         }
@@ -62,7 +75,7 @@ fn statement(name: &str) -> Result<&'static str> {
         "provider" => "INSERT INTO providers VALUES (?,?,?,?,?,?,?,?,?)",
         "model" => "INSERT INTO models VALUES (?,?,?)",
         "credential" => "INSERT INTO credentials VALUES (?,?,?,?)",
-        "preferences" => "INSERT OR REPLACE INTO preferences VALUES (1,?,?)",
+        "preferences" => "INSERT OR REPLACE INTO preferences VALUES (1,?,?,?,?,?,?)",
         "removeSetting" => "DELETE FROM local_settings WHERE name=?",
         "setting" => "INSERT OR REPLACE INTO local_settings VALUES (?,?)",
         _ => return Err("未知数据库写操作"),
@@ -91,13 +104,15 @@ fn query(db: &Connection, Operation(name, args): &Operation) -> Result<Value> {
                     ON c.id=d.conversationId WHERE ?1 IS NULL OR c.id=?1 ORDER BY c.rowid",
         "snapshots" => "SELECT * FROM conversation_snapshots WHERE ?1 IS NULL OR conversationId=?1 ORDER BY conversationId,position",
         "messages" => "SELECT * FROM messages WHERE ?1 IS NULL OR conversationId=?1 ORDER BY conversationId,sequence",
+        "summaries" => "SELECT * FROM conversation_summaries WHERE ?1 IS NULL OR conversationId=?1 ORDER BY conversationId,firstTurn",
         "providers" => "SELECT * FROM providers ORDER BY rowid",
         "models" => "SELECT * FROM models ORDER BY providerId,position",
         "credentials" => "SELECT * FROM credentials",
-        "preferences" => "SELECT stream,autoTitle FROM preferences",
+        "preferences" => "SELECT * FROM preferences",
         "setting" => "SELECT value FROM local_settings WHERE name=?",
         "counts" => "SELECT (SELECT count(*) FROM cards) AS cards,(SELECT count(*) FROM conversations) AS conversations,
             (SELECT count(*) FROM messages) AS messages,(SELECT count(*) FROM conversation_snapshots) AS snapshots,
+            (SELECT count(*) FROM conversation_summaries) AS summaries,
             (SELECT count(*) FROM drafts) AS drafts,(SELECT count(*) FROM providers) AS providers,
             (SELECT count(*) FROM models) AS models,(SELECT count(*) FROM credentials) AS credentials,
             (SELECT count(*) FROM preferences) AS preferences,(SELECT count(*) FROM local_settings) AS settings",

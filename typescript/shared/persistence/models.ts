@@ -54,10 +54,9 @@ export async function verifyCredentials(data: ModelData) {
   }
 }
 
-export function parseModels(raw: string | null, legacySecrets: string | null, key: string | null,
-  strict = false): ModelData {
+export function parseModels(raw: string | null, legacySecrets: string | null, key: string | null): ModelData {
   if (raw === null) {
-    if (strict && legacySecrets !== null && legacySecrets !== "{}") throw new Error("缺少密文对应的模型配置");
+    if (legacySecrets !== null && legacySecrets !== "{}") throw new Error("缺少密文对应的模型配置");
     return { config: emptyStore(), secrets: Object.create(null), key };
   }
   try {
@@ -75,21 +74,18 @@ export function parseModels(raw: string | null, legacySecrets: string | null, ke
         !encrypted || typeof encrypted !== "object" || Array.isArray(encrypted) ||
         !Object.values(encrypted).every(item => item?.version === 1 &&
           typeof item.iv === "string" && typeof item.ciphertext === "string")) throw new Error();
-    if (strict) {
-      for (const p of data.providers) {
-        normalizeBaseUrl(p.baseUrl);
-        validateLimits(p);
-        if (!p.id.trim() || !p.name.trim() || !p.selectedModel.trim() || p.modelIds.some(id => !id.trim()) ||
-            !p.modelIds.includes(p.selectedModel) || !Number.isSafeInteger(p.updatedAt) ||
-            new Set(p.modelIds).size !== p.modelIds.length) throw new Error();
-      }
-      const ids = new Set(data.providers.map(p => p.id));
-      if ((ids.size ? !data.activeProviderId || !ids.has(data.activeProviderId) : data.activeProviderId != null) ||
-          Object.keys(encrypted).some(id => !ids.has(id))) throw new Error();
+    for (const p of data.providers) {
+      normalizeBaseUrl(p.baseUrl);
+      validateLimits(p);
+      if (!p.id.trim() || !p.name.trim() || !p.selectedModel.trim() || p.modelIds.some(id => !id.trim()) ||
+          !p.modelIds.includes(p.selectedModel) || !Number.isSafeInteger(p.updatedAt) ||
+          new Set(p.modelIds).size !== p.modelIds.length) throw new Error();
     }
+    const ids = new Set(data.providers.map(p => p.id));
+    if ((ids.size ? !data.activeProviderId || !ids.has(data.activeProviderId) : data.activeProviderId != null) ||
+        Object.keys(encrypted).some(id => !ids.has(id))) throw new Error();
     const config: ModelStore = { version: 1, providers: data.providers,
-      activeProviderId: data.providers.some(item => item.id === data.activeProviderId) ?
-        data.activeProviderId : data.providers[0]?.id ?? null };
+      activeProviderId: data.activeProviderId ?? null };
     return { config, secrets: Object.assign(Object.create(null), encrypted), key };
   } catch {
     throw new Error("模型配置数据损坏或版本不兼容，原数据已保留。");
