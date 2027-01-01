@@ -1,7 +1,7 @@
 import { serialized } from "./persistence/session";
 import { cardText, composePrompt, joinPrompt, looksLikeXml } from "./repository/cardText";
-import { xmlInput } from "./repository/cards";
-import { copyConversation, id, isCategory, now, validCard } from "./persistence/records";
+import { jsonFieldError, parseCardJson, validateCard, xmlInput } from "./repository/cards";
+import { copyConversation, id, invalidCardField, isCategory, now, validCard } from "./persistence/records";
 import { cardCategories, changedChat, type StoredCard, type StoredConversation, type ConversationCreation,
   type ChatChange, type ChatPreferences, type StoredCardSnapshot, type Persistence,
   type ConversationSummary } from "./persistence/types";
@@ -65,6 +65,7 @@ export async function saveRepositoryCard(input: Omit<StoredCard, "id" | "created
     };
     if (!card.name) throw new Error("卡片名称不能为空");
     if (!validCard(card)) throw new Error("卡片格式无效");
+    validateCard(card);
     await db.saveCard(card);
     return { ...card };
   });
@@ -80,13 +81,13 @@ export function exportRepositoryCard(card: StoredCard): string {
 
 export async function importRepositoryCard(serializedCard: string): Promise<StoredCard> {
   if (serializedCard.trimStart().startsWith("<")) return saveRepositoryCard(xmlInput(serializedCard));
-  let parsed: unknown;
-  try { parsed = JSON.parse(serializedCard); }
-  catch { throw new Error("卡片文件不是有效 JSON"); }
+  const parsed = parseCardJson(serializedCard);
   const wrapper = parsed as { format?: unknown; version?: unknown; card?: unknown };
-  if (wrapper?.format === "dewdrop.card" && wrapper.version !== 1) throw new Error("卡片版本不兼容");
+  if (wrapper?.format === "dewdrop.card" && wrapper.version !== 1) throw jsonFieldError(serializedCard, "version", "卡片版本不兼容");
   const candidate = wrapper?.format === "dewdrop.card" ? wrapper.card : parsed;
-  if (!validCard(candidate)) throw new Error("卡片文件缺少有效的分类、名称或正文");
+  if (!validCard(candidate)) {
+    throw jsonFieldError(serializedCard, invalidCardField(candidate) ?? "card", "缺少字段或字段值无效");
+  }
   if (looksLikeXml(candidate.content)) {
     const xml = xmlInput(candidate.content);
     return saveRepositoryCard({ ...xml, name: candidate.name, description: candidate.description });
@@ -121,8 +122,8 @@ export async function createConversation(input: ConversationCreation = {}): Prom
     }
     const prepared = cards.map(card => ({ id: card.id, sourceUpdatedAt: card.updatedAt, ...cardText(card) }));
     prepared.sort((a, b) => cardCategories.indexOf(a.category) - cardCategories.indexOf(b.category));
-    const snapshot = prepared.map((card, order) => ({ id: card.id, category: card.category,
-      name: card.name, content: card.body, sourceUpdatedAt: card.sourceUpdatedAt, order }));
+    const snapshot = prepared.map<StoredCardSnapshot>((card, order) => ({ id: card.id, category: card.category,
+      name: card.name, content: card.body, contentFormat: "text", sourceUpdatedAt: card.sourceUpdatedAt, order }));
     const greeting = prepared.find(card => card.category === "角色卡")?.greeting;
     const title = input.title?.trim() || "世界";
     const conversation: StoredConversation = {

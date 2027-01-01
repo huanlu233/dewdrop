@@ -47,7 +47,7 @@ fn statement(name: &str) -> Result<&'static str> {
         }
         "removeCard" => "DELETE FROM cards WHERE id=?",
         "chat" => "INSERT INTO conversations VALUES (?,?,?,?,?,?,?,?,?)",
-        "snapshot" => "INSERT INTO conversation_snapshots VALUES (?,?,?,?,?,?,?,?)",
+        "snapshot" => "INSERT INTO conversation_snapshots VALUES (?,?,?,?,?,?,?,?,?)",
         "message" => "INSERT INTO messages VALUES (?,?,?,?,?,?)",
         "summary" => {
             "INSERT INTO conversation_summaries

@@ -28,7 +28,7 @@ test("仓库支持持久化、按导入时间倒序及卡片导入导出", async
   expect((await database(app)).cards[2].content).toBe("世界正文");
   expect((await database(app)).cards[2].id !== (await database(app)).cards[1].id).toBe(true);
   await press(app, "无效导入");
-  expect(app.shows("ERROR:Error: 卡片版本不兼容")).toBe(true);
+  expect(app.shows("ERROR:Error: 第 1 行，字段 version 卡片版本不兼容")).toBe(true);
   expect((await database(app)).cards.length).toBe(3);
 });
 

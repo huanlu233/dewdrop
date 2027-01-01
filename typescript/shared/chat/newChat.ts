@@ -1,6 +1,6 @@
 import { Picker, signal, cleanup } from "nsh";
 import { cardCategories, createConversation, listRepositoryCards, type StoredConversation } from "../storage";
-import { displayCard, parseCard, type CardInput } from "../repository/cards";
+import { displayCard, jsonFieldError, parseCard, parseCardJson, type CardInput } from "../repository/cards";
 import { modelChoices } from "./modelChoice";
 
 export const categories = cardCategories;
@@ -66,9 +66,15 @@ export function createNewChatUI(onStart: (chat: StoredConversation) => void) {
         filters: [{ name: "JSON 数据包", extensions: ["json", "dewdrop"] }], maxSize: 4 * 1024 * 1024 });
       if (!item) return;
       if (!item.file) throw new Error("数据包不得超过 4 MB");
-      const data = JSON.parse(await item.file.text());
-      if (!Array.isArray(data?.cards) || !data.cards.length) throw new Error("数据包需要非空的 cards 数组");
-      const entries = data.cards.map((entry: unknown) => parseCard(entry, "", "角色卡"));
+      const json = await item.file.text();
+      const data = parseCardJson(json) as { cards?: unknown };
+      if (!Array.isArray(data?.cards) || !data.cards.length) throw jsonFieldError(json, "cards", "需要非空的卡片数组");
+      const entries = data.cards.map((entry: unknown, index: number) => {
+        try { return parseCard(entry, "", "角色卡"); }
+        catch (e) {
+          throw new Error("数据包第 " + (index + 1) + " 张卡片，" + (e instanceof Error ? e.message : "格式错误"));
+        }
+      });
       file.set({ name: item.name, size: item.size, cards: entries });
     } catch (e) { fail(e); } finally { busy.set(false); }
   }

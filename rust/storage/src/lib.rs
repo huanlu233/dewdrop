@@ -63,11 +63,11 @@ fn open(path: &Path, create: bool) -> Result<Connection> {
         db.execute_batch(include_str!("schema.sql"))
             .map_err(sql_error)?;
     }
-    match db
+    let version = db
         .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
-        .map_err(sql_error)?
-    {
-        1 => {
+        .map_err(sql_error)?;
+    match version {
+        1 | 2 => {
             if !create {
                 validate(&db)?;
                 if !db
@@ -79,10 +79,21 @@ fn open(path: &Path, create: bool) -> Result<Connection> {
                     return Err(INCOMPATIBLE);
                 }
             }
-            db.execute_batch(include_str!("compression.sql"))
-                .map_err(sql_error)?;
+            if version == 1 {
+                db.execute_batch(include_str!("compression.sql"))
+                    .map_err(sql_error)?;
+            }
+            // Leave previous rows unmarked so legacy XML/JSON can still be projected.
+            db.execute_batch(
+                "BEGIN IMMEDIATE;
+                 ALTER TABLE conversation_snapshots ADD COLUMN contentFormat TEXT
+                     CHECK(contentFormat = 'text');
+                 PRAGMA user_version = 3;
+                 COMMIT;",
+            )
+            .map_err(sql_error)?;
         }
-        2 => {}
+        3 => {}
         _ => return Err(INCOMPATIBLE),
     }
     Ok(db)
@@ -225,7 +236,7 @@ fn run(root: &Path, request: Request) -> Result<Value> {
             }
             // A crash after the atomic rename but before the external marker is recoverable.
             if !exists(&marker)? {
-                durable(&marker, b"sqlite-v2")?;
+                durable(&marker, b"sqlite-v3")?;
             }
             Ok(Value::Null)
         }
@@ -306,7 +317,7 @@ fn run(root: &Path, request: Request) -> Result<Value> {
                 }
             }
             fs::rename(&stage, &path).map_err(|_| IO_ERROR)?;
-            durable(&marker, b"sqlite-v2")?;
+            durable(&marker, b"sqlite-v3")?;
             Ok(Value::Null)
         }
         Request::Read { ops, staged } => {

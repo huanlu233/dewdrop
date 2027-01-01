@@ -14,43 +14,59 @@ const labels: Record<CardCategory, Record<string, string>> = {
 const line = (label: string, text: string) => (label ? "【" + label + "】" : "") + text;
 type CardSource = Pick<StoredCard, "category" | "name" | "content">;
 
-// Catch card documents even inside a markdown fence or an escaped text field.
-// Don't mistake plain comparisons or roleplay placeholders like <user> for cards.
-const cardMarkup = /(?:<|&lt;)(?:\?xml\b|!doctype\b|\/?(?:[\w.-]+:)?(?:character|worldbook|supplement|author|role_card|world_book|supplement_card)\b)/i;
+// Only the XML parser may consume tags. Plain text can still contain comparisons.
+const markup = /<\/?([\p{L}_:][\p{L}\p{N}\p{M}_.:\u00b7-]*|[!?][\w-]*)(?=[\s/>?])(?=[^<]*>)/u;
+function findTag(text: string) {
+  const decoded = text.includes("&") ? text.replace(/&(?:lt|#0*60|#x0*3c);/gi, "<")
+    .replace(/&(?:gt|#0*62|#x0*3e);/gi, ">") : text;
+  return markup.exec(decoded);
+}
+const rootTag = /^\s*<(?:character|worldbook|supplement)(?=\s|\/?>|$)/;
 export function looksLikeXml(content: string) {
-  return cardMarkup.test(content) || /^\s*<[\w:.-]+(?:\s|\/>)/.test(content);
+  return rootTag.test(content) || (!/^\s*\{/.test(content) && !!findTag(content));
 }
 
-function checkPlainText(text: string) {
-  if (cardMarkup.test(text)) throw new Error("卡片字段中不能嵌入 XML 卡片或作者标签");
+export function checkPlainText(text: string, field: string, start = 1) {
+  const match = findTag(text);
+  if (!match) return;
+  const row = start + (match.input.slice(0, match.index).match(/\r\n?|\n/g)?.length ?? 0);
+  throw new Error("第 " + row + " 行，" + field + " 中不允许标签 <" + match[1] + ">，请只填写纯文字");
 }
 
 export function parseXmlCard(content: string) {
-  const { root, name, fields } = DewdropCards.parseXml(content);
-  checkPlainText(name);
+  if (!rootTag.test(content) && !/^\s*<(?:\?|!)/.test(content)) checkPlainText(content, "卡片正文");
+  const { root, line: rootLine, name, fields } = DewdropCards.parseXml(content.replace(/\r\n?/g, "\n"));
+  checkPlainText(name, "name");
   const category: CardCategory = root === "character" ? "角色卡" : root === "worldbook" ? "世界书" : "补充卡";
   const allowed = labels[category];
   const seen = new Set<string>();
   const lines: string[] = [];
   let description = "", greeting = "";
-  for (const { key, text } of fields) {
-    if (key !== "entry" && seen.has(key)) throw new Error(category + "字段重复，请合并 " + key);
+  for (const { key, text, line: row, start } of fields) {
+    const field = "<" + key + ">";
+    const location = "第 " + row + " 行，" + category + "字段 " + field;
+    if (key !== "description" && !(key === "greeting" && category === "角色卡") && !Object.hasOwn(allowed, key)) {
+      throw new Error("第 " + row + " 行，" + category + "不支持字段 " + field);
+    }
+    if (key !== "entry" && seen.has(key)) throw new Error(location + " 重复，请合并为一个字段");
     seen.add(key);
-    const value = text.replace(/\r\n?/g, "\n");
+    checkPlainText(text, field, start);
+    const value = text.trim().replace(/\r\n?/g, "\n");
     if (key === "description") {
       description = value;
       continue;
     }
-    checkPlainText(value);
     if (key === "greeting" && category === "角色卡") greeting = value;
     else {
-      if (!Object.hasOwn(allowed, key)) throw new Error(category + "不支持字段 " + key);
       if (!value && category === "角色卡") continue;
-      if (!value) throw new Error(category + "的 " + key + " 不能为空");
+      if (!value) throw new Error(location + " 不能为空");
       lines.push(line(allowed[key], value));
     }
   }
-  if (!lines.length && category !== "角色卡") throw new Error(category + "至少需要一项正文");
+  if (!lines.length && category !== "角色卡") {
+    throw new Error("第 " + rootLine + " 行，<" + root + "> 至少需要一个 " +
+      (category === "世界书" ? "<entry> 条目" : "正文字段，例如 <content>"));
+  }
   return { category, name, description, greeting, body: lines.join(category === "世界书" ? "\n\n" : "\n") };
 }
 
@@ -72,26 +88,44 @@ function jsonBody(source: Record<string, unknown>, category: CardCategory) {
       lines.push(line(allowed[key], value.trim()));
     }
   }
-  if (!lines.length) throw new Error("卡片 JSON 缺少有效正文");
+  if (!lines.length) throw new Error("第 1 行，卡片 JSON 缺少有效正文，请检查 content 或 entries 字段");
   return lines.join(category === "世界书" ? "\n\n" : "\n");
 }
 
 export function cardText(card: CardSource) {
   const { name, category } = card;
+  if (looksLikeXml(card.content)) return parseXmlCard(card.content);
   let body = card.content.trim();
   if (body.startsWith("{")) {
     let data: unknown;
-    try { data = JSON.parse(body); } catch { /* Free-form text can start with a brace. */ }
+    try {
+      data = JSON.parse(body, (key, value) => {
+        if (typeof value === "string") checkPlainText(value, key);
+        return value;
+      });
+    } catch (error) {
+      // Free-form text can start with a brace. Never swallow a validation failure.
+      if (!(error instanceof SyntaxError)) throw error;
+    }
     if (data && typeof data === "object") body = jsonBody(data as Record<string, unknown>, category);
   }
-  if (looksLikeXml(body)) return parseXmlCard(body);
-  if (category === "角色卡") checkPlainText(name);
+  checkPlainText(body, "卡片正文");
+  checkPlainText(name, "name");
   return { name, category, body, greeting: "" };
 }
 
 export type PromptCard = { heading: string; body: string };
+function snapshotText(snapshot: StoredCardSnapshot) {
+  if (snapshot.contentFormat !== "text") return cardText(snapshot);
+  // A worldbook entry may itself be a JSON object. Never parse the rendered body again.
+  const { name, category, content } = snapshot;
+  checkPlainText(name, "name");
+  checkPlainText(content, "卡片正文");
+  return { name, category, body: content };
+}
+
 export function composePrompt(officialPrompt: string, snapshots: readonly StoredCardSnapshot[]) {
-  const cards = [...snapshots].sort((a, b) => a.order - b.order).map(cardText);
+  const cards = [...snapshots].sort((a, b) => a.order - b.order).map(snapshotText);
   const groups = cardCategories.map(category => {
     const group = cards.filter(c => c.category === category && (c.body || (category === "角色卡" && c.name.trim())));
     return group.map(({ name, body }, index) => {

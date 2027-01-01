@@ -32,6 +32,8 @@ export type StoredCardSnapshot = {
   category: CardCategory;
   name: string;
   content: string;
+  // Older snapshots can contain the original card document instead of rendered text.
+  contentFormat?: "text";
   sourceUpdatedAt: string;
   order: number;
 };

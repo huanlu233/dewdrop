@@ -10,12 +10,17 @@ export function id(prefix: string): string {
 
 export function now(): string { return new Date().toISOString(); }
 
-export function validCard(value: unknown): value is StoredCard {
-  if (!value || typeof value !== "object") return false;
+export function invalidCardField(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "card";
   const card = value as Partial<StoredCard>;
-  return typeof card.id === "string" && !!card.id && isCategory(card.category) &&
-    typeof card.name === "string" && typeof card.description === "string" && typeof card.content === "string" &&
-    typeof card.createdAt === "string" && typeof card.updatedAt === "string";
+  if (typeof card.id !== "string" || !card.id) return "id";
+  if (!isCategory(card.category)) return "category";
+  return (["name", "description", "content", "createdAt", "updatedAt"] as const)
+    .find(key => typeof card[key] !== "string");
+}
+
+export function validCard(value: unknown): value is StoredCard {
+  return invalidCardField(value) === undefined;
 }
 
 export function validConversation(value: unknown): value is StoredConversation {
@@ -36,7 +41,8 @@ function validSnapshot(value: unknown): value is StoredCardSnapshot {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<StoredCardSnapshot>;
   return typeof item.id === "string" && isCategory(item.category) && typeof item.name === "string" &&
-    typeof item.content === "string" && typeof item.sourceUpdatedAt === "string" && typeof item.order === "number";
+    typeof item.content === "string" && (item.contentFormat === undefined || item.contentFormat === "text") &&
+    typeof item.sourceUpdatedAt === "string" && typeof item.order === "number";
 }
 
 function validMessage(value: unknown): value is ConversationMessage {

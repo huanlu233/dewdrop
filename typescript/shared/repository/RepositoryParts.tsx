@@ -162,7 +162,7 @@ export function ImportForm(p: Props) {
           <Text style={caption}>XML / JSON / 角色卡 PNG / Markdown / TXT</Text>
         </View>
       </Button>
-      {!!ui.error() && <Text style={body}>{ui.error()}</Text>}
+      {!!ui.error() && <Text role="status" style={{ ...body, color: "#a33126" }}>{ui.error()}</Text>}
     </View>
     <View style={{ gap: 4 }}>
       <Text style={small}>卡片分类</Text>
@@ -189,7 +189,8 @@ export function ImportForm(p: Props) {
           value={ui.description()} onChange={e => ui.description.set(e.value)} style={{ ...field, height: 40 }} />
       </View>
     </View>
-    {ui.xml() && <Text style={caption}>只发送卡片正文和角色名。作者、版本、简介和条目标题留在本机。</Text>}
+    <Text style={caption}>{ui.xml() ? "只发送卡片正文和角色名。作者、版本、简介和条目标题留在本机。"
+      : "XML 仅支持 character、worldbook 和 supplement 格式，正文内不能嵌套标签。"}</Text>
     <View style={{ ...row, gap: 8, justifyContent: "flex-end", paddingTop: p.mobile ? 0 : 4 }}>
       {!p.mobile && <Action text="取消" onPress={ui.close} />}
       <Action text={ui.busy() ? "处理中…" : "确认导入"} wide={p.mobile} primary onPress={ui.submit} />
