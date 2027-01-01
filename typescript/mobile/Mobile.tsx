@@ -1,5 +1,5 @@
 import { StorageGate } from "../shared/persistence/StorageGate";
-import { Scroll, Text, View, safeArea, signal, windowSize } from "nsh";
+import { Scroll, Text, View, reduceMotion, safeArea, signal, windowSize } from "nsh";
 import { Button, Input, Sheet, createNavStack, NavStack, NavPage } from "nsh/base";
 import { MobileNewChat } from "./MobileNewChat";
 import { MobileRepository } from "./MobileRepository";
@@ -163,7 +163,7 @@ function MobileApp() {
   return <View style={{ flex: 1, backgroundColor: C.paper }}>
     {welcome.status() === "loading" ? null : welcome.status() === "welcome" ?
       <Welcome state={welcome} /> : <NavStack state={pages} onChange={e => { if (e.routes.at(-1) === "home") void ui.refresh(); }} style={{ flex: 1 }}>
-    {route => <NavPage headerVisible={false} animation="slide">
+    {route => <NavPage headerVisible={false} animation={reduceMotion() ? "none" : "slide"}>
       {typeof route === "object" ? <MobileConversation chat={route} onBack={() => pages.pop()} /> :
           route === "home" ? <MobileHome ui={ui} drawer={drawer} onCreate={() => pages.push("new")} onRepository={() => pages.push("repository")}
         onSettings={() => pages.push("settings")} /> :

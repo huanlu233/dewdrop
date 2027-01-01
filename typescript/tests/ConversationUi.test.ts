@@ -50,12 +50,16 @@ for (const mobile of [false, true]) {
     await app.press("模型与思考强度");
     const track = app.layout("思考档位")!;
     expect(track.width).toBe(mobile ? 358 : 254);
-    expect(track.height).toBe(mobile ? 40 : 36);
-    expect(app.layout("强度滑块")?.width).toBe(mobile ? 24 : 20);
+    expect(track.height).toBe(mobile ? 44 : 36);
     if (mobile) {
       expect(track.x).toBe(16);
       expect(track.y + track.height).toBe(height - 24);
+      expect(app.shows("思考强度")).toBe(true);
+      for (const name of ["关", "低", "中", "高"]) expect(app.shows(name)).toBe(true);
+      expect(app.accessibility("高思考强度")?.selected).toBe(true);
+      expect(Math.abs(app.layout("强度滑块")!.width - (track.width - 8) / 4) <= 1).toBe(true);
     } else {
+      expect(app.layout("强度滑块")?.width).toBe(20);
       expect(Math.abs(track.x + track.width + 17 - anchor.x - anchor.width) <= 1).toBe(true);
       expect(Math.abs(track.y + track.height + 17 + 8 - anchor.y) <= 1).toBe(true);
     }
@@ -65,9 +69,18 @@ for (const mobile of [false, true]) {
     for (const [button, name] of [["关闭思考","关"],["低思考强度","低"],["中思考强度","中"],["高思考强度","高"]]) {
       await app.press(button);
       expect(app.shows(name)).toBe(true);
-      expect(app.shows("思考强度已设为 " + name)).toBe(true);
+      expect(app.shows("思考强度已设为 " + name)).toBe(!mobile);
       const knob = app.layout("强度滑块")!;
       expect(knob.x > x).toBe(true);
+      if (mobile) {
+        expect(app.accessibility(button)?.selected).toBe(true);
+        const target = app.layout(button)!;
+        expect(Math.abs(knob.x - target.x) <= 1).toBe(true);
+        expect(Math.abs(knob.width - target.width) <= 1).toBe(true);
+        await app.press(button);
+        expect(app.layout("强度滑块")).toEqual(knob);
+        expect(app.shows("聊天提示")).toBe(false);
+      }
       x = knob.x;
     }
     await app.press("打开模型列表");
@@ -110,20 +123,25 @@ test("手机窄屏下长模型名不能挤出发送和关闭按钮", async () =>
   expect(app.enabled("手动压缩")).toBe(false);
 });
 
-test("选择关时显式请求关闭推理", async () => {
-  const url = "https://chat.example/v1/chat/completions";
-  const app = await open("./ConversationHarness.tsx", { platform: "windows", width: 800, height: 560, storage,
-    network: { ["POST " + url]: { headers: { "content-type": "application/json" },
-      body: { choices: [{ message: { content: "回复成功" } }] } } } });
-  await app.waitFor("model-1");
-  await app.press("模型与思考强度");
-  await app.press("关闭思考");
-  await app.keyboard.press("escape");
-  await app.type("消息草稿", "测试");
-  await app.submit("消息草稿");
-  await app.waitFor("回复成功");
-  expect(JSON.parse(app.requests().find(r => r.url === url)!.body!).reasoning_effort).toBe("none");
-});
+for (const platform of ["windows", "android"] as const) {
+  test(platform + " 选择关时显式请求关闭推理", async () => {
+    const url = "https://chat.example/v1/chat/completions";
+    const mobile = platform === "android";
+    const app = await open("./ConversationHarness.tsx", { platform, width: mobile ? 390 : 800, height: mobile ? 844 : 560, storage,
+      network: { ["POST " + url]: { headers: { "content-type": "application/json" },
+        body: { choices: [{ message: { content: "回复成功" } }] } } } });
+    await app.waitFor("model-1");
+    await app.press("模型与思考强度");
+    await app.press("关闭思考");
+    if (mobile) await app.back();
+    else await app.keyboard.press("escape");
+    await app.type("消息草稿", "测试");
+    if (mobile) await app.press("发送消息");
+    else await app.submit("消息草稿");
+    await app.waitFor("回复成功");
+    expect(JSON.parse(app.requests().find(r => r.url === url)!.body!).reasoning_effort).toBe("none");
+  });
+}
 
 test("聊天扩展注册表支持动态添加与注销，初始没有预置功能", () => {
   expect(getConversationExtensions()).toHaveLength(0);

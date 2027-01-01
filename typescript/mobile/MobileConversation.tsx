@@ -1,4 +1,4 @@
-import { View, Text, signal, safeArea, keyboardFrame, windowSize } from "nsh";
+import { View, Text, signal, safeArea, keyboardFrame, reduceMotion, windowSize, type ViewRef } from "nsh";
 import { Button, Sheet } from "nsh/base";
 import { MobileSettings } from "./MobileSettings";
 import { conversationUI } from "../shared/chat/conversation";
@@ -28,26 +28,32 @@ function Close(p: { close: () => void; label: string }) {
 function MobileModels(p: ChatProps & { settings: () => void; open: ReturnType<typeof signal<boolean>> }) {
   const open = p.open;
   const list = signal(false);
+  let panel: ViewRef | undefined;
+  function showList(next: boolean) {
+    if (!open() || next === list()) return;
+    if (!reduceMotion()) panel?.animateLayout({ type: "easeOut", duration: 180 });
+    list.set(next);
+  }
   const close = () => open.set(false);
   const available = () => windowSize().height - keyboardFrame().height - safeArea().top - bottom();
   return <View style={{ maxWidth: "100%" }}>
     <ModelButton ui={p.ui} onPress={() => { list.set(false); open.set(true); }} />
     <Sheet side="bottom" open={open()} closeOnSwipe onOpenChange={close} accessibilityLabel="模型选择面板"
       backdropStyle={backdrop} popupStyle={sheet()}>
-      <View>{list() ? <View style={{ gap: 4 }}>
+      <View ref={node => { panel = node; }}>{list() ? <View style={{ gap: 4 }}>
         <View style={listHeader}>
-          <Button accessibilityLabel="返回思考强度" onPress={() => list.set(false)}
+          <Button accessibilityLabel="返回思考强度" onPress={() => showList(false)}
             style={{ ...row, gap: 4, padding: 4, borderRadius: 8 }} focusVisibleStyle={focus}>
             <Icon name="back" size={18} /><Text style={title}>选择模型</Text>
           </Button>
           <Close label="关闭模型选择" close={close} />
         </View>
-        <ModelOptions ui={p.ui} mobile back={() => list.set(false)} maxHeight={Math.max(52, available() * 0.75 - 78)}
+        <ModelOptions ui={p.ui} mobile back={() => showList(false)} maxHeight={Math.max(52, available() * 0.75 - 78)}
           settings={() => { close(); p.settings(); }} />
       </View> : <View style={{ gap: 16, paddingBottom: 8 }}>
         <View style={{ ...row, gap: 8, justifyContent: "space-between" }}>
           <View style={{ width: 32 }} />
-          <EffortTitle ui={p.ui} showList={() => list.set(true)} />
+          <EffortTitle ui={p.ui} mobile showList={() => showList(true)} />
           <Close label="关闭模型选择" close={close} />
         </View>
         <EffortTrack ui={p.ui} mobile />
@@ -75,7 +81,7 @@ export function MobileConversation(p: { chat: StoredConversation; onBack: () => 
   const settings = signal(false);
   const modelsOpen = signal(false);
   return <View style={{ flex: 1, backgroundColor: C.paper }}>
-    {settings() ? <MobileSettings models onBack={() => { if (ui.cleared()) { p.onBack(); return; } settings.set(false); void ui.refresh(); }} /> :
+    {settings() ? <MobileSettings models inline onBack={() => { if (ui.cleared()) { p.onBack(); return; } settings.set(false); void ui.refresh(); }} /> :
       <View style={{ flex: 1, paddingTop: safeArea().top, paddingLeft: safeArea().left, paddingRight: safeArea().right,
         paddingBottom: bottom() }}>
         <View testID="聊天顶栏" style={{ ...row, gap: 8, borderBottomWidth: 1, borderBottomColor: C.line,
