@@ -1,7 +1,9 @@
 import { serialized } from "./persistence/session";
+import { cardText, composePrompt, joinPrompt, looksLikeXml } from "./repository/cardText";
+import { xmlInput } from "./repository/cards";
 import { copyConversation, id, isCategory, now, validCard } from "./persistence/records";
 import { cardCategories, changedChat, type StoredCard, type StoredConversation, type ConversationCreation,
-  type ChatChange, type ChatPreferences, type CardCategory, type StoredCardSnapshot, type Persistence,
+  type ChatChange, type ChatPreferences, type StoredCardSnapshot, type Persistence,
   type ConversationSummary } from "./persistence/types";
 
 export { cardCategories, type StoredCard, type StoredConversation, type StoredCardSnapshot, type ConversationRole,
@@ -77,6 +79,7 @@ export function exportRepositoryCard(card: StoredCard): string {
 }
 
 export async function importRepositoryCard(serializedCard: string): Promise<StoredCard> {
+  if (serializedCard.trimStart().startsWith("<")) return saveRepositoryCard(xmlInput(serializedCard));
   let parsed: unknown;
   try { parsed = JSON.parse(serializedCard); }
   catch { throw new Error("卡片文件不是有效 JSON"); }
@@ -84,6 +87,10 @@ export async function importRepositoryCard(serializedCard: string): Promise<Stor
   if (wrapper?.format === "dewdrop.card" && wrapper.version !== 1) throw new Error("卡片版本不兼容");
   const candidate = wrapper?.format === "dewdrop.card" ? wrapper.card : parsed;
   if (!validCard(candidate)) throw new Error("卡片文件缺少有效的分类、名称或正文");
+  if (looksLikeXml(candidate.content)) {
+    const xml = xmlInput(candidate.content);
+    return saveRepositoryCard({ ...xml, name: candidate.name, description: candidate.description });
+  }
   return saveRepositoryCard({ category: candidate.category, name: candidate.name,
     description: candidate.description, content: candidate.content });
 }
@@ -112,15 +119,18 @@ export async function createConversation(input: ConversationCreation = {}): Prom
       }
       cards.push({ ...card, id: id("package"), updatedAt: timestamp });
     }
-    cards.sort((a, b) => cardCategories.indexOf(a.category) - cardCategories.indexOf(b.category));
-    const snapshot = cards.map((card, order) => ({ id: card.id, category: card.category,
-      name: card.name, content: card.content, sourceUpdatedAt: card.updatedAt, order }));
+    const prepared = cards.map(card => ({ id: card.id, sourceUpdatedAt: card.updatedAt, ...cardText(card) }));
+    prepared.sort((a, b) => cardCategories.indexOf(a.category) - cardCategories.indexOf(b.category));
+    const snapshot = prepared.map((card, order) => ({ id: card.id, category: card.category,
+      name: card.name, content: card.body, sourceUpdatedAt: card.sourceUpdatedAt, order }));
+    const greeting = prepared.find(card => card.category === "角色卡")?.greeting;
     const title = input.title?.trim() || "世界";
     const conversation: StoredConversation = {
       id: id("chat"), title, titleMode: input.title?.trim() ? "manual" : "automatic",
       createdAt: timestamp, updatedAt: timestamp, modelProfileId: input.modelProfileId ?? null,
       modelId: input.modelId ?? null, officialSystemPrompt: input.officialSystemPrompt ?? "",
-      cardSnapshots: snapshot, messages: [], summaries: [], draft: "",
+      cardSnapshots: snapshot, summaries: [], draft: "",
+      messages: greeting ? [{ id: id("message"), role: "assistant", content: greeting, createdAt: timestamp }] : [],
     };
     await db.insertChat(conversation);
     return copyConversation(conversation);
@@ -241,33 +251,12 @@ export function setConversationsArchived(ids: readonly string[], archived: boole
   return serialized(db => db.archive([...new Set(ids)], archived));
 }
 
-export function escapeXml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-}
-
-const promptSections: readonly { category: CardCategory; section: string; item: string }[] = [
-  { category: "角色卡", section: "role_cards", item: "role_card" },
-  { category: "世界书", section: "world_books", item: "world_book" },
-  { category: "补充卡", section: "supplement_cards", item: "supplement_card" },
-];
-
 export function systemPromptParts(officialPrompt: string, snapshots: readonly StoredCardSnapshot[]) {
-  const parts = [`<official_system_prompt>\n${escapeXml(officialPrompt)}\n</official_system_prompt>`];
-  for (const group of promptSections) {
-    const items = snapshots.filter(snapshot => snapshot.category === group.category).sort((a, b) => a.order - b.order);
-    const content = items.map((snapshot, index) => {
-      const safeName = escapeXml(snapshot.name);
-      const safeContent = escapeXml(snapshot.content);
-      return `<${group.item} index="${index + 1}" name="${safeName}">\n${safeContent}\n</${group.item}>`;
-    });
-    parts.push(`<${group.section}>${content.length ? `\n${content.join("\n\n")}\n` : ""}</${group.section}>`);
-  }
-  return parts;
+  return composePrompt(officialPrompt, snapshots).sections;
 }
 
 export function buildStructuredSystemPrompt(officialPrompt: string, snapshots: readonly StoredCardSnapshot[]): string {
-  return systemPromptParts(officialPrompt, snapshots).join("\n\n");
+  return joinPrompt(systemPromptParts(officialPrompt, snapshots));
 }
 
 export function conversationSystemPrompt(conversation: StoredConversation): string {

@@ -1,4 +1,5 @@
-//! NSH 0.11 adapter. Keep the connection, transaction and its rollback on one worker.
+//! NSH storage adapter. Keep the connection, transaction and its rollback on one worker.
+mod cards;
 #[cfg(target_os = "android")]
 mod document;
 mod queries;
@@ -346,10 +347,17 @@ fn directory(scope: &str, data: Option<PathBuf>) -> Result<PathBuf> {
             && name.len() <= 64
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
         {
-            Ok(data
-                .unwrap_or_else(std::env::temp_dir)
-                .join("dewdrop-tests")
-                .join(name))
+            // NSH 0.12 gives each headless open a fresh data directory. A restart
+            // passes the same trial ID while the first app still owns its files.
+            use std::{collections::BTreeMap, sync::Mutex};
+            static TRIAL_ROOTS: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
+            let mut roots = TRIAL_ROOTS.lock().map_err(|_| IO_ERROR)?;
+            let base = data.unwrap_or_else(std::env::temp_dir);
+            if roots.get(name) != Some(&base) {
+                roots.retain(|_, dir| dir.is_dir());
+            }
+            let owner = roots.entry(name.to_owned()).or_insert(base);
+            Ok(owner.join("dewdrop-tests").join(name))
         }
         _ => Err("无效的本机存储位置"),
     }
@@ -357,6 +365,7 @@ fn directory(scope: &str, data: Option<PathBuf>) -> Result<PathBuf> {
 
 #[native_module("dewdrop-storage")]
 fn native(registry: &mut Registry) {
+    registry.module::<cards::DewdropCards>();
     registry.module::<DewdropDatabase>();
 }
 

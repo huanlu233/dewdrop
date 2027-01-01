@@ -6,6 +6,19 @@ fn request(dir: &TempDir, request: Value) -> Result<Value> {
 }
 
 #[test]
+fn only_matching_live_trials_share_the_first_apps_directory() {
+    let first = tempdir().unwrap();
+    let second = tempdir().unwrap();
+    let root = |scope, dir: &TempDir| directory(scope, Some(dir.path().to_owned())).unwrap();
+    let original = root("trial-restart", &first);
+    assert_eq!(root("trial-restart", &second), original);
+    assert_ne!(root("trial-independent", &second), original);
+    assert_eq!(root("device", &second), second.path());
+    drop(first);
+    assert!(root("trial-restart", &second).starts_with(second.path()));
+}
+
+#[test]
 fn portable_json_preserves_exact_text_and_survives_failed_replacement() {
     let dir = tempdir().unwrap();
     let read = || request(&dir, json!({"action":"readLegacy"}));

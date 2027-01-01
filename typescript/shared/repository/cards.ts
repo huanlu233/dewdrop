@@ -1,4 +1,5 @@
-import { cardCategories, type CardCategory, type StoredCard } from "../storage";
+import { cardCategories, type CardCategory, type StoredCard } from "../persistence/types";
+import { cardText, looksLikeXml, parseXmlCard } from "./cardText";
 
 export function shortDate(iso: string) {
   const d = new Date(iso);
@@ -6,11 +7,29 @@ export function shortDate(iso: string) {
   return pad(d.getMonth()+1) + "/" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
 }
 
+export function cardDetails(card: StoredCard) {
+  try {
+    const { body, greeting } = cardText(card);
+    return { body, greeting };
+  } catch (e) {
+    // A bad legacy file must still be accessible for export or deletion.
+    return { body: "", greeting: "", error: e instanceof Error ? e.message : "无法解析卡片" };
+  }
+}
+
 export function displayCard(card: StoredCard) {
-  return { ...card, date: shortDate(card.createdAt), description: card.description || card.content.slice(0, 100) };
+  const details = card.description ? undefined : cardDetails(card);
+  const excerpt = card.description || details?.body.slice(0, 100) ||
+    (card.category === "角色卡" && !details?.error ? "仅有角色名" : "无法预览卡片");
+  return { ...card, date: shortDate(card.createdAt), excerpt };
 }
 
 export type CardInput = Pick<StoredCard, "name" | "category" | "description" | "content">;
+export function xmlInput(content: string): CardInput {
+  const { name, category, description } = parseXmlCard(content);
+  return { name, category, description, content };
+}
+
 function field(value: unknown) { return typeof value === "string" ? value : ""; }
 
 function pngText(bytes: Uint8Array) {
@@ -33,6 +52,7 @@ function pngText(bytes: Uint8Array) {
 }
 
 export function parseCard(value: unknown, fallback: string, category: CardCategory): CardInput {
+  if (typeof value === "string" && looksLikeXml(value)) return xmlInput(value);
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("卡片 JSON 应为对象");
   const raw = value as Record<string, unknown>;
   const wrapped = raw.format === "dewdrop.card";
@@ -44,8 +64,13 @@ export function parseCard(value: unknown, fallback: string, category: CardCatego
   if (group !== undefined && !cardCategories.includes(group)) throw new Error("卡片分类无效");
   const name = field(nested.name).trim() || fallback;
   const description = field(nested.description);
-  const content = field(source.content) || (wrapped ? "" :
-    (source.entries || nested.entries || description || nested.scenario || source.content ? JSON.stringify(source) : ""));
+  const direct = field(source.content);
+  if (looksLikeXml(direct)) {
+    const xml = xmlInput(direct);
+    return { ...xml, name: field(nested.name).trim() || xml.name, description: wrapped ? description : xml.description };
+  }
+  const content = direct || (!wrapped && (source.entries || nested.entries || description || nested.scenario)
+    ? JSON.stringify(source) : "");
   if (!content.trim() || !name) throw new Error("卡片缺少名称或有效正文");
   return { name, category: group ?? category, description, content };
 }
@@ -55,7 +80,10 @@ export async function readCard(file: File, category: CardCategory): Promise<Card
   const png = /\.png$/i.test(file.name);
   const content = png ? pngText(new Uint8Array(await file.arrayBuffer())) : await file.text();
   if (!content.trim()) throw new Error("文件内容为空");
-  if (/\.(txt|md)$/i.test(file.name)) return { name, category, content, description: "" };
+  if (/\.xml$/i.test(file.name)) return xmlInput(content);
+  if (/\.(txt|md)$/i.test(file.name)) {
+    return looksLikeXml(content) ? xmlInput(content) : { name, category, content, description: "" };
+  }
   if (!png && !/\.json$/i.test(file.name)) throw new Error("不支持此文件类型");
   let value: unknown;
   try { value = JSON.parse(content.replace(/^\uFEFF/, "")); }

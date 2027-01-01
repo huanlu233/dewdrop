@@ -1,15 +1,16 @@
 import { cleanup, Clipboard, Picker, signal } from "nsh";
 import { getRepositoryCard, deleteRepositoryCard, exportRepositoryCard, listRepositoryCards, saveRepositoryCard,
-  type CardCategory, type StoredCard } from "../storage";
-import { displayCard, readCard } from "./cards";
+  type CardCategory } from "../storage";
+import { cardDetails, displayCard, readCard, xmlInput } from "./cards";
+import { looksLikeXml } from "./cardText";
 
-export type RepositoryCard = StoredCard & { date: string };
+export type RepositoryCard = ReturnType<typeof displayCard>;
 export function createRepositoryUI() {
   const cards = signal<RepositoryCard[]>([]);
   const category = signal<CardCategory>("角色卡");
   const query = signal("");
   const panel = signal<"detail" | "import" | null>(null);
-  const current = signal<RepositoryCard | null>(null);
+  const current = signal<(RepositoryCard & ReturnType<typeof cardDetails>) | null>(null);
   const file = signal("");
   const error = signal("");
   const group = signal<CardCategory>("角色卡");
@@ -37,11 +38,11 @@ export function createRepositoryUI() {
   function filtered() {
     const term = query().trim().toLowerCase();
     return cards().filter(c => c.category === category() &&
-      (c.name.toLowerCase().includes(term) || c.description.toLowerCase().includes(term)));
+      (c.name.toLowerCase().includes(term) || c.excerpt.toLowerCase().includes(term)));
   }
   function close() { if (!busy()) panel.set(null); }
   function details(card: RepositoryCard) {
-    current.set(card);
+    current.set({ ...card, ...cardDetails(card) });
     error.set("");
     deleting.set(false);
     panel.set("detail");
@@ -76,7 +77,7 @@ export function createRepositoryUI() {
     error.set("");
     try {
       const [item] = await Picker.pickFiles({
-        filters: [{ name: "卡片", extensions: ["json", "png", "md", "txt"] }], maxSize: 8 * 1024 * 1024,
+        filters: [{ name: "卡片", extensions: ["xml", "json", "png", "md", "txt"] }], maxSize: 8 * 1024 * 1024,
       });
       if (!item) return;
       if (!item.file) throw new Error("请选择不超过 8 MB 的文件");
@@ -90,14 +91,15 @@ export function createRepositoryUI() {
   }
   async function submit() {
     if (busy()) return;
-    if (!name().trim() || !(content() || description()).trim()) {
+    const pastedXml = !content() && looksLikeXml(description());
+    if ((!name().trim() && !pastedXml) || !(content() || description()).trim()) {
       error.set("请填写名称并选择文件，或在简介中填写卡片正文");
       return;
     }
     busy.set(true);
     try {
-      const saved = await saveRepositoryCard({ category: group(), name: name(),
-        description: description().trim(), content: content() || description() });
+      const saved = await saveRepositoryCard(pastedXml ? xmlInput(description()) : {
+        category: group(), name: name(), description: description().trim(), content: content() || description() });
       cards.set([displayCard(saved), ...cards()]);
       category.set(saved.category);
       query.set("");
@@ -118,7 +120,7 @@ export function createRepositoryUI() {
     } catch (e) { fail(e); } finally { busy.set(false); }
   }
   return { category, query, filtered, panel, current, details, remove, close, copyExport, notice, deleting,
-    showImport, file, error, pick, group, name, description, submit, busy };
+    showImport, file, error, pick, group, name, description, submit, busy, xml: () => looksLikeXml(content()) };
 }
 
 export type RepositoryUI = ReturnType<typeof createRepositoryUI>;

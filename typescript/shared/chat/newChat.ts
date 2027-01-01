@@ -35,7 +35,7 @@ export function createNewChatUI(onStart: (chat: StoredConversation) => void) {
   const available = () => cards().filter(c => c.category === category());
   const filtered = () => {
     const term = query().trim().toLowerCase();
-    return available().filter(c => c.name.toLowerCase().includes(term) || c.description.toLowerCase().includes(term));
+    return available().filter(c => c.name.toLowerCase().includes(term) || c.excerpt.toLowerCase().includes(term));
   };
   const toggle = (id: string) => {
     draft.set(draft().includes(id) ? draft().filter(item => item !== id) : [...draft(), id]);
