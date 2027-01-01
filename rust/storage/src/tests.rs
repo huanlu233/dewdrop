@@ -6,6 +6,19 @@ fn request(dir: &TempDir, request: Value) -> Result<Value> {
 }
 
 #[test]
+fn only_matching_live_trials_share_the_first_apps_directory() {
+    let first = tempdir().unwrap();
+    let second = tempdir().unwrap();
+    let root = |scope, dir: &TempDir| directory(scope, Some(dir.path().to_owned())).unwrap();
+    let original = root("trial-restart", &first);
+    assert_eq!(root("trial-restart", &second), original);
+    assert_ne!(root("trial-independent", &second), original);
+    assert_eq!(root("device", &second), second.path());
+    drop(first);
+    assert!(root("trial-restart", &second).starts_with(second.path()));
+}
+
+#[test]
 fn portable_json_preserves_exact_text_and_survives_failed_replacement() {
     let dir = tempdir().unwrap();
     let read = || request(&dir, json!({"action":"readLegacy"}));
@@ -29,7 +42,7 @@ fn stage(dir: &TempDir) {
         json!({"action":"stage","ops":[
             ["chat",["c","世界","automatic","t","t",null,null,"",false]],
             ["draft",["c","草稿 ' ?\n第二行"]],
-            ["snapshot",["c",0,"s","角色卡","角色","独立正文","t",0]],
+            ["snapshot",["c",0,"s","角色卡","角色","独立正文","t",0,"text"]],
             ["preferences",[true,false,false,false,85,50]]
         ]}),
     )
@@ -128,6 +141,35 @@ fn upgrade_preserves_v1_history_and_keeps_summaries_separate() {
 }
 
 #[test]
+fn upgrade_v2_distinguishes_raw_and_rendered_snapshots_after_reopen() {
+    let dir = tempdir().unwrap();
+    let db = Connection::open(dir.path().join(DB)).unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch(include_str!("compression.sql")).unwrap();
+    db.execute_batch(
+        "UPDATE migration SET completed=1;
+         INSERT INTO conversations VALUES('c','世界','manual','t','t',NULL,NULL,'',0);
+         INSERT INTO conversation_snapshots VALUES('c',0,'old','世界书','港口','原文','t',0);",
+    )
+    .unwrap();
+    drop(db);
+    run(dir.path(), Request::Check).unwrap();
+    let body = r#"{"content":"潮退","time":"夜晚"}"#;
+    request(
+        &dir,
+        json!({"action":"write","ops":[
+            ["snapshot",["c",1,"new","世界书","港口",body,"t",1,"text"]]
+        ]}),
+    )
+    .unwrap();
+    let rows = request(&dir, json!({"action":"read","ops":[["snapshots",["c"]]]})).unwrap();
+    assert_eq!(rows[0][0]["content"], "原文");
+    assert_eq!(rows[0][0]["contentFormat"], Value::Null);
+    assert_eq!(rows[0][1]["content"], body);
+    assert_eq!(rows[0][1]["contentFormat"], "text");
+}
+
+#[test]
 fn disk_full_rolls_back_and_retry_succeeds() {
     let dir = live_db();
     let mut db = live(&dir.path().join(DB)).unwrap();
@@ -214,7 +256,7 @@ fn invalid_foreign_keys_versions_and_unnamed_operations_fail_closed() {
         assert!(request(&dir, json!({"action":"write","ops":[op]})).is_err());
     }
     let db = live(&root.join(DB)).unwrap();
-    db.pragma_update(None, "user_version", 3).unwrap();
+    db.pragma_update(None, "user_version", 4).unwrap();
     assert_eq!(run(root, Request::Check).unwrap_err(), INCOMPATIBLE);
     assert!(directory("trial-../data", None).is_err());
     assert!(directory("device", None).is_err());

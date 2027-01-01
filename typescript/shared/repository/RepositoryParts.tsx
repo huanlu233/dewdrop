@@ -63,12 +63,12 @@ export function RepositorySearch(p: Props) {
 
 export function CardTile(p: Props & { card: RepositoryCard }) {
   return <View>
-    <Button accessibilityLabel={p.card.name} accessibilityHint={p.card.description} onPress={() => p.ui.details(p.card)}
+    <Button accessibilityLabel={p.card.name} accessibilityHint={p.card.excerpt} onPress={() => p.ui.details(p.card)}
       style={{ ...box, padding: 16, gap: p.mobile ? 8 : 16, cursor: "pointer" }}
       hoverStyle={{ borderColor: C.ink }} activeStyle={{ backgroundColor: C.subtle }} focusVisibleStyle={focus}>
       <View style={{ gap: p.mobile ? 8 : 4 }}>
         <Text style={{ ...title, numberOfLines: 1, textOverflow: "ellipsis" }}>{p.card.name}</Text>
-        <Text style={{ ...body, minHeight: 40, numberOfLines: 2, textOverflow: "ellipsis" }}>{p.card.description}</Text>
+        <Text style={{ ...body, minHeight: 40, numberOfLines: 2, textOverflow: "ellipsis" }}>{p.card.excerpt}</Text>
       </View>
       <View style={{ justifyContent: "center", height: 33, paddingTop: 4, borderTopWidth: 1, borderTopColor: C.line }}>
         <Text style={mono}>{p.card.date}</Text>
@@ -122,11 +122,20 @@ export function CardDetail(p: Props) {
       </View>
       <ClosePanel label="关闭详情" onPress={ui.close} />
     </View>
-    <View style={{ ...box, padding: 16, gap: 4, backgroundColor: C.subtle }}>
-      <Text style={caption}>卡片内容摘要</Text>
-      <Text style={p.mobile ? body : { ...body, fontSize: 14, lineHeight: 24 }}>{ui.current()!.description}</Text>
-    </View>
-    {ui.current()!.description !== ui.current()!.content && <Text style={body}>{ui.current()!.content}</Text>}
+    {!!ui.current()!.description && ui.current()!.description !== ui.current()!.body && <View style={{ gap: 4 }}>
+      <Text style={caption}>仓库简介</Text>
+      <Text style={body}>{ui.current()!.description}</Text>
+    </View>}
+    {!!ui.current()!.error && <Text role="status" style={body}>{ui.current()!.error}</Text>}
+    {!!ui.current()!.body && <View style={{ gap: 6 }}>
+      <Text style={label}>卡片正文</Text>
+      <Text style={{ ...body, fontSize: 14, lineHeight: 24 }}>{ui.current()!.body}</Text>
+    </View>}
+    {!!ui.current()!.greeting && <View style={{ gap: 6 }}>
+      <Text style={label}>开场白</Text>
+      <Text style={body}>{ui.current()!.greeting}</Text>
+      <Text style={caption}>多选时，只使用第一张角色卡的开场白。</Text>
+    </View>}
     <Text style={caption}>{ui.deleting() ? "删除后无法恢复，已有对话的快照不受影响。" : "导出会将完整 JSON 复制到剪贴板。"}</Text>
     {!!ui.error() && <Text style={body}>{ui.error()}</Text>}
     <View style={{ ...row, gap: 8, justifyContent: "space-between", paddingTop: p.mobile ? 0 : 4 }}>
@@ -150,23 +159,24 @@ export function ImportForm(p: Props) {
         <Icon name="upload" size={20} color={C.secondary} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ ...label, numberOfLines: 1, textOverflow: "ellipsis-middle" }}>{ui.file() || "选择本地卡片文件"}</Text>
-          <Text style={caption}>JSON / 角色卡 PNG / Markdown / TXT</Text>
+          <Text style={caption}>XML / JSON / 角色卡 PNG / Markdown / TXT</Text>
         </View>
       </Button>
-      {!!ui.error() && <Text style={body}>{ui.error()}</Text>}
+      {!!ui.error() && <Text role="status" style={{ ...body, color: "#a33126" }}>{ui.error()}</Text>}
     </View>
     <View style={{ gap: 4 }}>
       <Text style={small}>卡片分类</Text>
+      {ui.xml() ? <Text style={body}>{ui.group() + " · 由 XML 自动识别"}</Text> :
       <Select accessibilityLabel="卡片分类" value={ui.group()} items={categories.map(value => ({ value, title: value }))}
         onChange={e => ui.group.set(categories.find(c => c === e.value) ?? ui.group())}
         trigger={<View style={{ ...row, ...box, height: 38, paddingHorizontal: 16, cursor: "pointer" }}>
           <Text style={{ ...body, flex: 1, color: C.ink }}>{ui.group()}</Text>
           <Icon name="chevron" size={16} color={C.secondary} />
         </View>} popupStyle={{ ...box, padding: 4 }} itemClass="hover:bg-zinc-100 focus:bg-zinc-100 selected:font-semibold"
-        itemStyle={{ ...field, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8 }} />
+        itemStyle={{ ...field, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8 }} />}
     </View>
     <View style={{ gap: 4 }}>
-      <Text style={small}>卡片名称</Text>
+      <Text style={small}>{ui.xml() ? "仓库显示名称" : "卡片名称"}</Text>
       <View style={{ ...box, paddingHorizontal: 16 }} focusWithinStyle={{ borderColor: C.ink }}>
         <Input accessibilityLabel="卡片名称" placeholder="例如：钟楼守夜人" value={ui.name()}
           onChange={e => ui.name.set(e.value)} style={{ ...field, height: 36 }} />
@@ -179,6 +189,8 @@ export function ImportForm(p: Props) {
           value={ui.description()} onChange={e => ui.description.set(e.value)} style={{ ...field, height: 40 }} />
       </View>
     </View>
+    <Text style={caption}>{ui.xml() ? "只发送卡片正文和角色名。作者、版本、简介和条目标题留在本机。"
+      : "XML 仅支持 character、worldbook 和 supplement 格式，正文内不能嵌套标签。"}</Text>
     <View style={{ ...row, gap: 8, justifyContent: "flex-end", paddingTop: p.mobile ? 0 : 4 }}>
       {!p.mobile && <Action text="取消" onPress={ui.close} />}
       <Action text={ui.busy() ? "处理中…" : "确认导入"} wide={p.mobile} primary onPress={ui.submit} />

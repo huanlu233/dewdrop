@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../Icon";
 import { C, body, center, focus, row } from "../theme";
@@ -78,26 +78,35 @@ export const titleStyle = { color: C.ink, fontSize: 15, lineHeight: 22, fontWeig
 export const labelStyle = { color: C.ink, fontSize: 13, lineHeight: 18, fontWeight: 500 };
 export const divider = { borderTopWidth: 1, borderTopColor: C.line };
 
-function Summary(p: { node: SettingsNodeDefinition }) {
+function Summary(p: { node: SettingsNodeDefinition; active: boolean }) {
   const source = p.node.summary ?? p.node.description;
   const summary = signal(typeof source === "string" ? source : "");
-  if (typeof source === "function") void source().then(value => summary.set(value))
-    .catch(() => summary.set("无法读取配置"));
+  // The native stack keeps the menu mounted. Re-read counts when it becomes visible again.
+  if (typeof source === "function") effect(() => {
+    if (!p.active) return;
+    let current = true;
+    void source().then(value => { if (current) summary.set(value); })
+      .catch(() => { if (current) summary.set("无法读取配置"); });
+    return () => { current = false; };
+  });
   return <Text style={body}>{summary()}</Text>;
 }
 
-export function SettingsMenuButton(p: { node: SettingsNodeDefinition; ui: SettingsUI; depth?: number; mobile?: boolean }) {
-  const selected = () => p.ui.path().at(-1) === p.node.id;
-  const color = () => selected() ? C.paper : C.secondary;
-  if (p.mobile) return <Button accessibilityLabel={p.node.title} onPress={() => p.ui.open(p.node)}
+export function MobileSettingsMenuButton(p: { node: SettingsNodeDefinition; active: boolean; open: SettingsUI["open"] }) {
+  return <Button accessibilityLabel={p.node.title} onPress={() => p.open(p.node)}
     style={{ ...row, padding: 16, gap: 16 }} hoverStyle={{ backgroundColor: C.hover }} focusVisibleStyle={focus}>
     {p.node.icon && <Icon name={p.node.icon} size={20} />}
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <Text style={titleStyle}>{p.node.title}</Text>
-      {!!(p.node.summary || p.node.description) && <Summary node={p.node} />}
+      {!!(p.node.summary || p.node.description) && <Summary node={p.node} active={p.active} />}
     </View>
     <Icon name="right" size={18} color={C.muted} />
   </Button>;
+}
+
+export function SettingsMenuButton(p: { node: SettingsNodeDefinition; ui: SettingsUI; depth?: number }) {
+  const selected = () => p.ui.path().at(-1) === p.node.id;
+  const color = () => selected() ? C.paper : C.secondary;
   return <Button accessibilityLabel={p.node.title} selected={selected()} onPress={() => p.ui.open(p.node)}
     style={{ ...row, gap: 8, padding: 8, paddingLeft: 8 + (p.depth ?? 0) * 14, borderRadius: 8,
       cursor: "pointer", backgroundColor: selected() ? C.ink : C.subtle }}

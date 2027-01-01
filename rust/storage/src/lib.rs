@@ -1,4 +1,5 @@
-//! NSH 0.11 adapter. Keep the connection, transaction and its rollback on one worker.
+//! NSH storage adapter. Keep the connection, transaction and its rollback on one worker.
+mod cards;
 #[cfg(target_os = "android")]
 mod document;
 mod queries;
@@ -62,11 +63,11 @@ fn open(path: &Path, create: bool) -> Result<Connection> {
         db.execute_batch(include_str!("schema.sql"))
             .map_err(sql_error)?;
     }
-    match db
+    let version = db
         .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
-        .map_err(sql_error)?
-    {
-        1 => {
+        .map_err(sql_error)?;
+    match version {
+        1 | 2 => {
             if !create {
                 validate(&db)?;
                 if !db
@@ -78,10 +79,21 @@ fn open(path: &Path, create: bool) -> Result<Connection> {
                     return Err(INCOMPATIBLE);
                 }
             }
-            db.execute_batch(include_str!("compression.sql"))
-                .map_err(sql_error)?;
+            if version == 1 {
+                db.execute_batch(include_str!("compression.sql"))
+                    .map_err(sql_error)?;
+            }
+            // Leave previous rows unmarked so legacy XML/JSON can still be projected.
+            db.execute_batch(
+                "BEGIN IMMEDIATE;
+                 ALTER TABLE conversation_snapshots ADD COLUMN contentFormat TEXT
+                     CHECK(contentFormat = 'text');
+                 PRAGMA user_version = 3;
+                 COMMIT;",
+            )
+            .map_err(sql_error)?;
         }
-        2 => {}
+        3 => {}
         _ => return Err(INCOMPATIBLE),
     }
     Ok(db)
@@ -224,7 +236,7 @@ fn run(root: &Path, request: Request) -> Result<Value> {
             }
             // A crash after the atomic rename but before the external marker is recoverable.
             if !exists(&marker)? {
-                durable(&marker, b"sqlite-v2")?;
+                durable(&marker, b"sqlite-v3")?;
             }
             Ok(Value::Null)
         }
@@ -305,7 +317,7 @@ fn run(root: &Path, request: Request) -> Result<Value> {
                 }
             }
             fs::rename(&stage, &path).map_err(|_| IO_ERROR)?;
-            durable(&marker, b"sqlite-v2")?;
+            durable(&marker, b"sqlite-v3")?;
             Ok(Value::Null)
         }
         Request::Read { ops, staged } => {
@@ -346,10 +358,17 @@ fn directory(scope: &str, data: Option<PathBuf>) -> Result<PathBuf> {
             && name.len() <= 64
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
         {
-            Ok(data
-                .unwrap_or_else(std::env::temp_dir)
-                .join("dewdrop-tests")
-                .join(name))
+            // NSH 0.12 gives each headless open a fresh data directory. A restart
+            // passes the same trial ID while the first app still owns its files.
+            use std::{collections::BTreeMap, sync::Mutex};
+            static TRIAL_ROOTS: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
+            let mut roots = TRIAL_ROOTS.lock().map_err(|_| IO_ERROR)?;
+            let base = data.unwrap_or_else(std::env::temp_dir);
+            if roots.get(name) != Some(&base) {
+                roots.retain(|_, dir| dir.is_dir());
+            }
+            let owner = roots.entry(name.to_owned()).or_insert(base);
+            Ok(owner.join("dewdrop-tests").join(name))
         }
         _ => Err("无效的本机存储位置"),
     }
@@ -357,6 +376,7 @@ fn directory(scope: &str, data: Option<PathBuf>) -> Result<PathBuf> {
 
 #[native_module("dewdrop-storage")]
 fn native(registry: &mut Registry) {
+    registry.module::<cards::DewdropCards>();
     registry.module::<DewdropDatabase>();
 }
 

@@ -1,7 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param(
-    [ValidateSet('All','Check','Test','Windows','Android','Verify','Version')]
+    [ValidateSet('All','Run','Check','Test','Windows','Android','Verify','Version')]
     [string]$Task = 'All',
     [switch]$Rehearsal,
     [ValidateSet('arm64-v8a','x86_64')]
@@ -10,7 +10,8 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$Set,
     [switch]$Sync,
-    [switch]$WhatIf
+    [switch]$WhatIf,
+    [switch]$Headless
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -19,6 +20,7 @@ $work = Join-Path $build 'work'
 $source = Join-Path $root 'typescript'
 $tools = Join-Path $build 'tools'
 . "$root/scripts/version.ps1"
+if ($Headless -and $Task -ne 'Run') { throw 'Only Run accepts -Headless.' }
 if ($Task -ne 'Version' -and ($Set -or $Sync -or $WhatIf)) { throw 'Only Version accepts -Set, -Sync or -WhatIf.' }
 if ($Set -and $Sync) { throw 'Use either -Set or -Sync.' }
 if ($WhatIf -and !$Set -and !$Sync) { throw '-WhatIf requires -Set or -Sync.' }
@@ -27,7 +29,7 @@ if ($Task -eq 'Version' -and ($Rehearsal -or $PSBoundParameters.ContainsKey('Abi
 }
 
 function Assert-DewdropToolchain {
-    if ((nsh --version) -notmatch '^nsh 0\.11\.0\b') { throw 'Install NSH 0.11.0 on PATH or in build/tools/nsh.' }
+    if ((nsh --version) -notmatch '^nsh 0\.12\.0\b') { throw 'Install NSH 0.12.0 on PATH or in build/tools/nsh.' }
 }
 
 function Invoke-DewdropCommand([string]$program, [string[]]$arguments) {
@@ -162,6 +164,14 @@ try {
     Assert-DewdropRelease $release
     $manifest = $release.Manifest
     Assert-DewdropToolchain
+    if ($Task -eq 'Run') {
+        # Follow the root nsh.json into the live sources so edits trigger hot reload.
+        $env:CARGO_TARGET_DIR = "$work/target"
+        $runArgs = @('run')
+        if ($Headless) { $runArgs += '--headless' }
+        Invoke-DewdropCommand nsh $runArgs
+        return
+    }
     [IO.Directory]::CreateDirectory($work) | Out-Null
     Initialize-DewdropWork
     if ($Task -in 'All','Test','Verify','Check') {

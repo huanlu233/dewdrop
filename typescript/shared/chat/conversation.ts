@@ -23,10 +23,12 @@ export function conversationUI(initial: StoredConversation) {
   const sending = signal(false);
   const stream = signal(true);
   const preferences = signal<ChatPreferences | undefined>(undefined);
-  const context = computed(() => {
-    try { return effectiveContext(chat()); }
-    catch { return undefined; }
+  const preview = computed(() => {
+    try { return { context: effectiveContext(chat()) }; }
+    catch (e) { return { error: e instanceof Error ? e.message : "无法读取上下文" }; }
   });
+  const context = () => preview().context;
+  const contextError = () => preview().error;
   const cleared = signal(false);
   const models = modelChoices();
   const changing = signal(false);
@@ -200,7 +202,7 @@ export function conversationUI(initial: StoredConversation) {
       if (closed || signal.aborted) throw new Error("请求已取消");
       if (result.finishReason && result.finishReason !== "stop") throw new Error("模型回复未完整结束，草稿已保留");
       const next = await completeConversationTurn(initial.id, text, result.content,
-        current.messages.length ? undefined : firstTitle(text, result.content));
+        current.messages.some(message => message.role === "user") ? undefined : firstTitle(text, result.content));
       if (closed || cleared()) return;
       chat.set(next);
       draft.set("");
@@ -212,7 +214,7 @@ export function conversationUI(initial: StoredConversation) {
   }
   return { chat, draft, changeDraft, error, notice, notify, sending, partial, models, stream, toggleStream, cleared,
     changing, choose, renaming, rename, thinkingLevel, setThinkingLevel: (level: "off" | "low" | "medium" | "high") => thinkingLevel.set(level),
-    compression, budgetHint, context, preferences, manualCompression, editSummary,
+    compression, budgetHint, context, contextError, preferences, manualCompression, editSummary,
     cancelCompression: () => cancelCompression(initial.id), send, stop, refresh };
 }
 export type ConversationUI = ReturnType<typeof conversationUI>;

@@ -2,6 +2,7 @@ import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { type ConversationSummary } from "../storage";
 import { body, C, center, focus, mono, row } from "../theme";
+import { Icon } from "../Icon";
 import { box, caption, label, title } from "./ChatFields";
 import { assessContext, budget, draftCost, editedInput, unknownWindow } from "./compression";
 import type { ChatProps } from "./ConversationParts";
@@ -28,7 +29,7 @@ function Stat(p: { name: string; value?: number }) {
 
 export function ContextPanel(p: ChatProps) {
   const ui = p.ui;
-  const page = signal<"closed" | "usage" | "manual" | "list" | "edit">("closed");
+  const page = signal<"closed" | "usage" | "cards" | "manual" | "list" | "edit">("closed");
   const selected = signal<ConversationSummary | undefined>(undefined);
   const content = signal("");
   const count = signal("");
@@ -109,7 +110,7 @@ export function ContextPanel(p: ChatProps) {
         top: (windowSize().height - height()) / 2, left: (windowSize().width - width()) / 2 }}>
       <View style={{ ...row, justifyContent: "space-between" }}>
         <Text role="header" style={title}>{page() === "manual" ? "手动压缩" : page() === "edit" ? "编辑摘要" :
-          page() === "list" ? "对话摘要" : "上下文用量"}</Text>
+          page() === "list" ? "对话摘要" : page() === "cards" ? "卡片发送预览" : "上下文用量"}</Text>
         <Action text={page() === "usage" ? "关闭详情" : "返回上页"} press={back} disabled={busy()} />
       </View>
       {page() === "usage" && <Scroll style={{ flex: 1 }}>
@@ -120,6 +121,15 @@ export function ContextPanel(p: ChatProps) {
           <Stat name="角色卡" value={ui.context()!.parts.roles} />
           <Stat name="世界书" value={ui.context()!.parts.worlds} />
           <Stat name="补充卡" value={ui.context()!.parts.supplements} />
+          {ui.context()!.cards.length > 0 && <Button accessibilityLabel="预览卡片正文" onPress={() => page.set("cards")}
+            style={{ ...row, gap: 8, paddingHorizontal: 12, borderRadius: 8, cursor: "pointer",
+              minHeight: p.mobile ? 48 : 36, backgroundColor: C.subtle }}
+            focusVisibleStyle={focus} hoverStyle={{ backgroundColor: C.hover }} activeStyle={{ backgroundColor: C.line }}>
+            <Icon name="eye" size={16} color={C.secondary} />
+            <Text style={{ ...label, flex: 1 }}>预览卡片正文</Text>
+            <Text style={muted}>{ui.context()!.cards.length + " 项"}</Text>
+            <Icon name="right" size={14} color={C.secondary} />
+          </Button>}
           <Stat name="历史摘要" value={ui.context()!.parts.summaries} />
           <Stat name="未压缩消息" value={ui.context()!.parts.history} />
           <Stat name="当前草稿" value={draft()} />
@@ -130,7 +140,14 @@ export function ContextPanel(p: ChatProps) {
             "智能" : ui.preferences()!.compressionThreshold + "% 时压缩 " + ui.preferences()!.compressionTurns + " 轮"}</Text>
           {!limits().window && <Text style={muted}>{ui.models.choice() ? unknownWindow : "请先配置并选择模型"}</Text>}
           {meterColor() === warning.color && <Text style={warning}>预留回复后空间不足，请缩短输入或压缩历史。</Text>}
-        </View> : <Text style={warning}>摘要与原文不匹配，无法估算用量。</Text>}
+        </View> : <Text style={warning}>{ui.contextError()}</Text>}
+      </Scroll>}
+      {page() === "cards" && <Scroll testID="卡片发送内容" style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 16 }}>
+        <Text style={muted}>以下是下次请求中随系统提示词发送的卡片内容。</Text>
+        {ui.context()?.cards.map(card => <View style={{ gap: 6, minWidth: 0 }}>
+          <Text role="header" style={title}>{card.heading}</Text>
+            {!!card.body && <Text style={{ ...body, fontSize: 14, lineHeight: 24 }}>{card.body}</Text>}
+        </View>)}
       </Scroll>}
       {page() === "usage" && <View style={{ ...row, justifyContent: "space-between" }}>
         <Action text={"对话摘要 · " + ui.chat().summaries.length} press={() => page.set("list")} />

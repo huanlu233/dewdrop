@@ -50,7 +50,7 @@ test("自定义模式只替换最早完整轮次，连续摘要保留全部参�
   }
   expect(input.includes("回答【49】")).toBe(false);
   expect(input.includes("未发送")).toBe(false);
-  const marked = input.split("<compression_target>\n")[1].split("\n</compression_target>")[0];
+  const marked = input.split("【待压缩记录开始】\n")[1].split("\n【待压缩记录结束】")[0];
   expect(marked.startsWith("提问【50】")).toBe(true);
   expect(marked.includes("回答【99】")).toBe(true);
   expect(marked.includes("提问【100】")).toBe(false);
@@ -120,6 +120,8 @@ test("明细之和等于实际发送估算，手动压缩遵守窗口限制且�
 
 async function manualApp(mobile: boolean, response: StubResponse, previous?: Awaited<ReturnType<typeof open>>) {
   const chat = history(5, 220);
+  chat.cardSnapshots[1].content = '<worldbook name="本地书名" author="本地作者" version="私有版本">' +
+    '<description>本地简介</description><entry title="本地标题">港口封航。</entry></worldbook>';
   const storage = { "dewdrop.welcome.v1": "done",
     "dewdrop.storage.v1": JSON.stringify({ version: 1, cards: [], conversations: [chat] }),
     "dewdrop.models.config.v1": JSON.stringify({ version: 1, activeProviderId: "p", providers: [
@@ -156,6 +158,9 @@ for (const mobile of [false, true]) {
     expect(app.requests()).toHaveLength(1);
     expect(app.requests()[0].body!.includes("未发送")).toBe(false);
     expect(app.requests()[0].body!.includes("回答【4】")).toBe(true);
+    const summaryRequest = app.requests()[0].body!;
+    expect(summaryRequest).toContain("港口封航。");
+    for (const privateText of ["本地", "私有版本", "<", "&lt;"]) expect(summaryRequest).not.toContain(privateText);
     await app.press("上下文详情");
     await app.press("对话摘要 · 1");
     await app.press("第 1 至 2 轮");
@@ -175,7 +180,10 @@ for (const mobile of [false, true]) {
     await next.waitFor("继续查案");
     expect(next.requests()).toHaveLength(1);
     const body = next.requests()[0].body!;
-    expect(body.includes("金色胸针 &lt;线索&gt;")).toBe(true);
+    expect(body).toContain("港口封航。");
+    expect(body).not.toContain("本地");
+    expect(body).toContain("【对话摘要 · 第 1 至 2 轮】");
+    expect(body.includes("金色胸针 <线索>")).toBe(true);
     expect(body.includes("银色胸针")).toBe(false);
     expect(body.includes("提问【0】")).toBe(false);
     expect(body.includes("提问【2】")).toBe(true);

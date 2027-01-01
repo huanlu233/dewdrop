@@ -55,7 +55,7 @@ export function PickerSearch(p: PickerProps) {
 
 export function PickerCard(p: { ui: NewChatUI; card: Card }) {
   const checked = () => p.ui.draft().includes(p.card.id);
-  return <Button accessibilityLabel={p.card.name} accessibilityHint={p.card.description}
+  return <Button accessibilityLabel={p.card.name} accessibilityHint={p.card.excerpt}
     selected={checked()} onPress={() => p.ui.toggle(p.card.id)}
     style={{ ...box, padding: 16, gap: 8, cursor: "pointer", minHeight: cardHeight }}
     selectedStyle={{ borderColor: C.ink, backgroundColor: C.subtle, outlineWidth: 1, outlineColor: C.ink, outlineOffset: 0 }}
@@ -68,7 +68,7 @@ export function PickerCard(p: { ui: NewChatUI; card: Card }) {
         {checked() && <Icon name="check" size={12} color={C.paper} />}
       </View>
     </View>
-    <Text style={{ ...body, numberOfLines: 2, textOverflow: "ellipsis" }}>{p.card.description}</Text>
+    <Text style={{ ...body, numberOfLines: 2, textOverflow: "ellipsis" }}>{p.card.excerpt}</Text>
     <View style={{ borderTopColor: "#e4e4e799", borderTopWidth: 1, paddingTop: 4, marginTop: "auto" }}>
       <Text style={mono}>{p.card.date}</Text>
     </View>

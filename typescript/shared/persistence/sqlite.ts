@@ -55,7 +55,7 @@ function chatOps(c: StoredConversation): Operation[] {
   const ops: Operation[] = [["chat", [c.id, c.title, c.titleMode, c.createdAt, c.updatedAt, c.modelProfileId,
     c.modelId, c.officialSystemPrompt, !!c.archived]]];
   c.cardSnapshots.forEach((s, i) => ops.push(["snapshot",
-    [c.id, i, s.id, s.category, s.name, s.content, s.sourceUpdatedAt, s.order]]));
+    [c.id, i, s.id, s.category, s.name, s.content, s.sourceUpdatedAt, s.order, s.contentFormat ?? null]]));
   c.messages.forEach((m, i) => ops.push(messageOp(c.id, i, m)));
   if (c.draft) ops.push(["draft", [c.id, c.draft]]);
   return ops;
@@ -116,15 +116,16 @@ export function sqlitePersistence(db: Database, clearSources: () => Promise<void
 
   async function chats(id: string | null) {
     const [rows, snapshots, messages, summaries] = await read<[ChatRow[],
-      (Child & StoredCardSnapshot & { position: number })[], (Child & ConversationMessage & { sequence: number })[],
+      (Child & Omit<StoredCardSnapshot, "contentFormat"> & { position: number; contentFormat: "text" | null })[],
+      (Child & ConversationMessage & { sequence: number })[],
       (Child & ConversationSummary)[]]>(
       [["chats", [id]], ["snapshots", [id]], ["messages", [id]], ["summaries", [id]]]);
     const result = new Map<string, StoredConversation>();
     for (const row of rows) result.set(row.id, { ...row, archived: !!row.archived, cardSnapshots: [], messages: [], summaries: [] });
-    for (const { conversationId, position, ...snapshot } of snapshots) {
+    for (const { conversationId, position, contentFormat, ...snapshot } of snapshots) {
       const chat = result.get(conversationId);
       if (!chat || position !== chat.cardSnapshots.length) throw new Error("对话快照顺序无效");
-      chat.cardSnapshots.push(snapshot);
+      chat.cardSnapshots.push(contentFormat ? { ...snapshot, contentFormat } : snapshot);
     }
     for (const { conversationId, sequence, ...message } of messages) {
       const chat = result.get(conversationId);

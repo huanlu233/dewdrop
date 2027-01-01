@@ -61,9 +61,8 @@ for (const entry of ["./DesktopHarness.tsx", "./PreviewHarness.tsx"]) {
     const body = JSON.parse(request?.body ?? "{}");
     expect(body.reasoning_effort).toBe("low");
     expect(body.messages[0].role).toBe("system");
-    expect(body.messages[0].content.includes("<official_system_prompt>")).toBe(true);
-    expect(body.messages[0].content.includes('<role_card index="1" name="守夜人">')).toBe(true);
-    expect(body.messages[0].content.includes("你是雾港的守夜人。")).toBe(true);
+    expect(body.messages[0].content).toBe("你是 Dewdrop 的对话助手。请依据以下卡片设定，结合对话历史回应用户。" +
+      "\n\n【角色】守夜人\n你是雾港的守夜人。");
     const database = await inspect(app);
     expect(database.conversations[0].messages).toHaveLength(2);
     expect(database.conversations[0].draft).toBe("");
