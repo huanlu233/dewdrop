@@ -15,10 +15,11 @@ function SettingsTree(p: { items: readonly SettingsNodeDefinition[]; ui: ReturnT
   </View>)}</View>;
 }
 
-export function DesktopSettings(p: { onBack: () => void }) {
+export function DesktopSettings(p: { models?: boolean; onBack: () => void }) {
   const ui = createSettingsUI();
   const menus = getSettingsMenus;
-  if (menus()[0]) ui.open(menus()[0]);
+  const initial = p.models ? menus().find(node => node.id === "models-api") : menus()[0];
+  if (initial) ui.open(initial);
   return <View style={{ flex: 1, minWidth: 0, flexDirection: "row", backgroundColor: C.paper }}>
     <View style={{ width: 260, borderRightWidth: 1, borderRightColor: C.line,
       backgroundColor: C.subtle, padding: 16, gap: 24 }}>

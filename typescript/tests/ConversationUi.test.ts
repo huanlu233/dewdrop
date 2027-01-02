@@ -49,19 +49,20 @@ for (const mobile of [false, true]) {
     const anchor = app.layout("模型与思考强度")!;
     await app.press("模型与思考强度");
     const track = app.layout("思考档位")!;
-    expect(track.width).toBe(mobile ? 358 : 254);
-    expect(track.height).toBe(mobile ? 44 : 36);
+    expect(track.width).toBe(mobile ? 358 : 286);
+    expect(track.height).toBe(44);
+    expect(app.shows("思考强度")).toBe(true);
+    for (const name of ["关", "低", "中", "高"]) expect(app.shows(name)).toBe(true);
+    expect(app.accessibility("高思考强度")?.selected).toBe(true);
+    expect(Math.abs(app.layout("强度滑块")!.width - (track.width - 8) / 4) <= 1).toBe(true);
     if (mobile) {
       expect(track.x).toBe(16);
       expect(track.y + track.height).toBe(height - 24);
-      expect(app.shows("思考强度")).toBe(true);
-      for (const name of ["关", "低", "中", "高"]) expect(app.shows(name)).toBe(true);
-      expect(app.accessibility("高思考强度")?.selected).toBe(true);
-      expect(Math.abs(app.layout("强度滑块")!.width - (track.width - 8) / 4) <= 1).toBe(true);
     } else {
-      expect(app.layout("强度滑块")?.width).toBe(20);
+      expect(app.shows("切换模型")).toBe(true);
+      const link = app.layout("打开模型列表")!;
       expect(Math.abs(track.x + track.width + 17 - anchor.x - anchor.width) <= 1).toBe(true);
-      expect(Math.abs(track.y + track.height + 17 + 8 - anchor.y) <= 1).toBe(true);
+      expect(link.y >= track.y + track.height && link.y + link.height < anchor.y).toBe(true);
     }
     expect(app.shows("自动")).toBe(false);
     expect(app.layout("自动思考强度")).toBe(null);
@@ -69,18 +70,15 @@ for (const mobile of [false, true]) {
     for (const [button, name] of [["关闭思考","关"],["低思考强度","低"],["中思考强度","中"],["高思考强度","高"]]) {
       await app.press(button);
       expect(app.shows(name)).toBe(true);
-      expect(app.shows("思考强度已设为 " + name)).toBe(!mobile);
       const knob = app.layout("强度滑块")!;
       expect(knob.x > x).toBe(true);
-      if (mobile) {
-        expect(app.accessibility(button)?.selected).toBe(true);
-        const target = app.layout(button)!;
-        expect(Math.abs(knob.x - target.x) <= 1).toBe(true);
-        expect(Math.abs(knob.width - target.width) <= 1).toBe(true);
-        await app.press(button);
-        expect(app.layout("强度滑块")).toEqual(knob);
-        expect(app.shows("聊天提示")).toBe(false);
-      }
+      expect(app.accessibility(button)?.selected).toBe(true);
+      const target = app.layout(button)!;
+      expect(Math.abs(knob.x - target.x) <= 1).toBe(true);
+      expect(Math.abs(knob.width - target.width) <= 1).toBe(true);
+      await app.press(button);
+      expect(app.layout("强度滑块")).toEqual(knob);
+      expect(app.shows("聊天提示")).toBe(false);
       x = knob.x;
     }
     await app.press("打开模型列表");
@@ -98,6 +96,68 @@ for (const mobile of [false, true]) {
       expect(app.shows(item)).toBe(false);
   });
 }
+test("PC 最小窗口滚动长模型列表，切换后保留档位和草稿并按新配置发送", async () => {
+  const url = "https://second.example/v1/chat/completions";
+  const config = JSON.parse(storage["dewdrop.models.config.v1"]);
+  const long = "long-model-name-".repeat(6);
+  config.providers[0].selectedModel = long;
+  config.providers[0].modelIds = [long, ...Array.from({ length: 12 }, (_, i) => "model-" + i)];
+  config.providers.push({ id: "second", name: "备用服务", baseUrl: "https://second.example/v1",
+    modelIds: ["model-2"], selectedModel: "model-2", context: 65536, updatedAt: 2 });
+  const app = await open("./ConversationHarness.tsx", { platform: "windows", width: 800, height: 560, reducedMotion: true,
+    storage: { ...storage, "dewdrop.models.config.v1": JSON.stringify(config) },
+    network: { ["POST " + url]: { body: { choices: [{ message: { content: "切换成功" }, finish_reason: "stop" }] } } } });
+  await app.waitFor(long);
+  const trigger = app.layout("模型与思考强度")!;
+  const meter = app.layout("上下文详情")!;
+  expect(meter.x + meter.width <= trigger.x && trigger.x + trigger.width <= app.layout("发送消息")!.x).toBe(true);
+  await app.type("消息草稿", "保留这条草稿");
+  await app.press("模型与思考强度");
+  await app.press("中思考强度");
+  await app.press("打开模型列表");
+  const list = app.layout("可选模型")!;
+  expect(list.y > 0 && list.y + list.height < trigger.y && list.x + list.width <= 800).toBe(true);
+  await app.scroll("可选模型", 5000);
+  await app.press("模型 备用服务 · model-2");
+  await app.waitFor("思考档位");
+  expect(app.accessibility("中思考强度")?.selected).toBe(true);
+  await app.press("打开模型列表");
+  await app.scroll("可选模型", 5000);
+  expect(app.accessibility("模型 备用服务 · model-2")?.selected).toBe(true);
+  await app.press("关闭模型选择");
+  await app.press("模型与思考强度");
+  expect(app.accessibility("中思考强度")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.value("消息草稿")).toBe("保留这条草稿");
+  const chat = (await inspect(app)).conversations[0];
+  expect(chat.modelProfileId).toBe("second");
+  expect(chat.modelId).toBe("model-2");
+  await app.press("发送消息");
+  await app.waitFor("切换成功");
+  const body = JSON.parse(app.requests().find(r => r.url === url)!.body!);
+  expect(body.model).toBe("model-2");
+  expect(body.reasoning_effort).toBe("medium");
+});
+
+test("PC 从空模型列表直达模型配置，返回聊天保留草稿和思考强度", async () => {
+  const app = await open("./DesktopHarness.tsx", { platform: "windows", width: 800, height: 560,
+    storage: { "dewdrop.welcome.v1": "done", "dewdrop.storage.v1": storage["dewdrop.storage.v1"] } });
+  await app.waitFor("世界");
+  await app.press("世界");
+  await app.waitUntil(() => app.enabled("模型与思考强度"));
+  await app.type("消息草稿", "未发草稿");
+  await app.press("模型与思考强度");
+  await app.press("低思考强度");
+  await app.press("打开模型列表");
+  await app.press("前往模型设置");
+  await app.waitFor("添加配置");
+  await app.press("返回");
+  await app.waitUntil(() => app.enabled("模型与思考强度"));
+  expect(app.value("消息草稿")).toBe("未发草稿");
+  await app.press("模型与思考强度");
+  expect(app.accessibility("低思考强度")?.selected).toBe(true);
+});
+
 test("手机窄屏下长模型名不能挤出发送和关闭按钮", async () => {
   const long = "long-model-name-".repeat(6);
   const app = await open("./ConversationHarness.tsx", { platform: "android", width: 320, height: 568,
