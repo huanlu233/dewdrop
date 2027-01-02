@@ -1,12 +1,12 @@
 {
   "name": "dewdrop",
   "id": "com.example.dewdrop",
-  "version": "0.3",
-  "build": 6,
+  "version": "0.4b1",
+  "build": 7,
   "singleInstance": true,
   "icon": "assets/icons/drop.svg",
   "dependencies": {
-    "dewdrop-storage": { "path": "../rust/storage", "version": "=0.3.0" }
+    "dewdrop-storage": { "path": "../rust/storage", "version": "=0.4.0-beta.1" }
   },
   "capabilities": {
     "windows": true,

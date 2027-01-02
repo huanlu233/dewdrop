@@ -1,6 +1,7 @@
 import { cleanup, computed, signal, type ListRef } from "nsh";
 import { replacement } from "./generation";
 import { samePath, type Redo } from "./branches";
+import type { MessagePage } from "./messageActions";
 import { completeChat, getModelProvider, type ModelProvider } from "../modelApi";
 import { assessContext, effectiveContext, overflow, unknownWindow, type CompressionPlan } from "./compression";
 import { cancelCompression, compressionState, startCompression } from "./compressionTask";
@@ -28,7 +29,7 @@ export function conversationUI(initial: StoredConversation) {
   const replacing = signal(false);
   const inPlace = signal<Pick<ReturnType<typeof replacement>, "prefix" | "text"> | undefined>(undefined);
   const committing = signal(false);
-  const action = signal<string | undefined>(undefined);
+  const action = signal<{ id: string; page: MessagePage } | undefined>(undefined);
   const retry = signal<Redo | undefined>(undefined);
   const anchors = new Map<number, { id: string; index: number; offset: number }>();
   let list: ListRef | undefined;
@@ -192,6 +193,11 @@ export function conversationUI(initial: StoredConversation) {
     } finally { renaming.set(false); }
   }
   function stop() { if (!committing()) controller?.abort(); }
+  function openAction(id: string, page: MessagePage = "消息操作") {
+    if (closed || cleared() || changing() || action() || (sending() && page !== "消息操作")) return;
+    error.set("");
+    action.set({ id, page });
+  }
   function resetAction() { action.set(undefined); retry.set(undefined); }
   function requireReopen(e: CommittedReadError) {
     resetAction();
@@ -200,7 +206,7 @@ export function conversationUI(initial: StoredConversation) {
   }
   async function changeHistory(source: StoredConversation, change: { branch: number; message?: string } | { id: string; content: string }) {
     if (sending() || changing() || cleared() || !samePath(chat(), source)) throw new Error("对话已变更，请重新打开");
-    if ("branch" in change && source.branchId === change.branch) { resetAction(); return; }
+    if ("branch" in change && (source.branchId ?? 1) === change.branch) { action.set(undefined); return; }
     changing.set(true);
     try {
       if ("branch" in change) {
@@ -241,7 +247,8 @@ export function conversationUI(initial: StoredConversation) {
   cleanup(() => { closed = true; clearTimeout(noticeTimer); controller?.abort(); resetAction(); });
 
   async function generate(request?: Redo, source = chat()) {
-    if (generating.has(initial.id) || sending() || changing() || cleared() || (!request && !draft().trim())) return;
+    if (closed || generating.has(initial.id) || sending() || changing() || cleared() || (!request && (action() || !draft().trim()))) return;
+    const panel = action();
     const model = models.choice();
     if (!model) { error.set("请先配置并选择模型"); return; }
     const text = draft();
@@ -301,18 +308,19 @@ export function conversationUI(initial: StoredConversation) {
       if (e instanceof CommittedReadError) { requireReopen(e); return; }
       if (!committed && request && !closed && !cleared()) {
         retry.set(request);
-        if (!signal.aborted) action.set(request.targetMessageId);
         if (inPlace()) restore();
       }
       fail(e);
     } finally {
       generating.delete(initial.id);
       controller = undefined; committing.set(false); sending.set(false); replacing.set(false); inPlace.set(undefined); partial.set("");
+      // Reopen only after the original transcript is back and the editor can restore the retry.
+      if (!committed && request && panel && !action() && !closed && !cleared() && !signal.aborted) action.set(panel);
     }
   }
   const send = () => generate();
   return { chat, draft, changeDraft, error, notice, notify, sending, partial, models, stream, toggleStream, cleared,
-    action, retry, resetAction, generate, changeHistory, replacing, committing, inPlace, setList: (node: ListRef) => { list = node; },
+    action, retry, openAction, generate, changeHistory, replacing, committing, inPlace, setList: (node: ListRef) => { list = node; },
     changing, choose, renaming, rename, thinkingLevel, setThinkingLevel: (level: "off" | "low" | "medium" | "high") => thinkingLevel.set(level),
     compression, budgetHint, context, contextError, preferences, manualCompression, editSummary,
     cancelCompression: () => cancelCompression(initial.id), send, stop, refresh };

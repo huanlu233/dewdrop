@@ -1,6 +1,9 @@
 import { View, Text, signal, windowSize } from "nsh";
 import { Button, Popover } from "nsh/base";
 import { DesktopSettings } from "./DesktopSettings";
+import { MessageDialog } from "./MessageDialog";
+import { MessageContextMenu, MessageTools } from "./MessageTools";
+import { branchName } from "../shared/chat/messageActions";
 import { conversationUI } from "../shared/chat/conversation";
 import { column, ConversationNotice, ConversationTitle, Composer, small, Transcript, type ChatProps } from "../shared/chat/ConversationParts";
 import { EffortTitle, EffortTrack, ModelButton, ModelOptions, ToolItems, ToolsButton } from "../shared/chat/ConversationControls";
@@ -58,9 +61,21 @@ export function DesktopConversation(p: { chat: StoredConversation; onBack: () =>
               <Icon name="back" size={16} color={C.secondary} /><Text style={small}>返回</Text>
             </Button>
             <ConversationTitle ui={ui} />
+            <View style={{ flex: 1 }} />
+            {!!ui.chat().messages.length && <Button accessibilityLabel="对话分支" focusVisibleStyle={focus}
+              disabled={ui.sending() || ui.changing() || ui.cleared()} disabledStyle={{ opacity: 0.4 }}
+              onPress={() => ui.openAction(ui.chat().messages.at(-1)!.id, "对话分支")}
+              style={{ ...center, ...box, height: 28, gap: 6, paddingHorizontal: 10, borderRadius: 8 }}
+              hoverStyle={{ backgroundColor: C.hover }}>
+              <Icon name="forum" size={15} color={C.secondary} />
+              <Text style={small}>{branchName(ui.chat().branchId ?? 1)}</Text>
+              <Icon name="chevron" size={12} color={C.muted} />
+            </Button>}
           </View>
         </View>
-        <Transcript ui={ui} />
+        <Transcript ui={ui} tools={(message, index) => <MessageTools ui={ui} message={message} index={index} />}
+          menu={(message, index, trigger) => <MessageContextMenu ui={ui} message={message} index={index} trigger={trigger} />} />
+        {ui.action() && <MessageDialog ui={ui} />}
         <View testID="聊天底栏" style={{ borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: 24, paddingVertical: 16 }}>
           <View style={column}>
             <Composer ui={ui} tools={<DesktopTools ui={ui} />} model={<DesktopModels ui={ui} settings={() => settings.set(true)} />} />

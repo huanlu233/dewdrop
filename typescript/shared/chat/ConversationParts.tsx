@@ -1,4 +1,4 @@
-import { Clipboard, List, signal, Text, View, windowSize, type JSX } from "nsh";
+import { List, signal, Text, View, windowSize, type JSX } from "nsh";
 import { ContextPanel } from "./ContextPanel";
 import { Button, Dialog, Input } from "nsh/base";
 import { box, caption, label, title } from "./ChatFields";
@@ -62,27 +62,29 @@ export function ConversationNotice(p: ChatProps) {
   </View>;
 }
 
-function CopyMessage(p: ChatProps & { content: string }) {
-  async function copy() {
-    try { p.ui.notify(await Clipboard.writeText(p.content) === "failed" ? "复制失败" : "已复制内容"); }
-    catch { p.ui.notify("复制失败"); }
-  }
-  return <Button accessibilityLabel="复制" onPress={copy} hitSlop={4} focusVisibleStyle={focus}
-    style={{ ...row, gap: 4, marginLeft: 4, padding: p.mobile ? 0 : 4, alignSelf: "flex-start", borderRadius: 6 }}
-    hoverStyle={{ backgroundColor: p.mobile ? C.paper : C.hover }}>
-    <Icon name="copy" size={14} color={C.muted} /><Text style={{ ...small, color: C.muted }}>复制</Text>
-  </Button>;
-}
+type TranscriptProps = ChatProps & {
+  tools?: (message: ConversationMessage, index: number) => JSX.Element;
+  menu?: (message: ConversationMessage, index: number, trigger: JSX.Element) => JSX.Element;
+};
 
-function Message(p: ChatProps & { user?: boolean; content: string; speaker: string; createdAt?: string; saved?: ConversationMessage }) {
+function Message(p: TranscriptProps & { user?: boolean; content: string; speaker: string; createdAt?: string;
+  saved?: ConversationMessage; index?: number }) {
   const canOpen = () => !!p.mobile && !!p.saved;
   const version = () => p.saved?.versions ? p.saved.version + "/" + p.saved.versions : "";
   function open() {
-    if (canOpen() && !p.ui.cleared() && !p.ui.changing()) {
-      if (p.ui.retry()?.targetMessageId !== p.saved!.id) p.ui.error.set("");
-      p.ui.action.set(p.saved!.id);
-    }
+    if (canOpen()) p.ui.openAction(p.saved!.id);
   }
+  const bubble = <View testID={p.saved ? "消息 " + p.saved.id : undefined} onLongPress={canOpen() ? open : undefined}
+    accessible={canOpen() ? true : undefined} accessibilityLabel={canOpen() ? p.speaker + " " + version() + " " + p.content : undefined}
+    accessibilityActions={canOpen() ? [{ name: "actions", label: "消息操作" }] : undefined}
+    onAccessibilityAction={e => { if (e.actionName === "actions") open(); }}
+    activeStyle={canOpen() ? { opacity: 0.85 } : undefined}
+    style={{ alignSelf: p.user ? "flex-end" : p.mobile ? "stretch" : "flex-start", maxWidth: "100%", paddingHorizontal: 16,
+    paddingVertical: p.mobile ? 8 : 16, borderWidth: p.user ? 0 : 1, borderColor: C.line, borderRadius: 16,
+    borderTopLeftRadius: p.user ? 16 : 4, borderTopRightRadius: p.user ? 4 : 16,
+    backgroundColor: p.user ? C.ink : C.subtle }}>
+    <Text style={{ color: p.user ? C.paper : C.ink, fontSize: 14, lineHeight: 24 }}>{p.content}</Text>
+  </View>;
   return <View style={{ alignSelf: p.user ? "flex-end" : "flex-start",
     maxWidth: p.mobile ? (p.user ? "85%" : "92%") : (p.user ? "78%" : "82%"), gap: 4 }}>
     <View style={{ ...row, justifyContent: p.user ? "flex-end" : "flex-start", gap: 8, paddingHorizontal: 4 }}>
@@ -91,22 +93,12 @@ function Message(p: ChatProps & { user?: boolean; content: string; speaker: stri
       {p.mobile && !!version() && <Text style={mono}>{version()}</Text>}
       {p.user && <Text style={label}>{p.speaker}</Text>}
     </View>
-    <View testID={canOpen() ? "消息 " + p.saved!.id : undefined} onLongPress={canOpen() ? open : undefined}
-      accessible={canOpen() ? true : undefined} accessibilityLabel={canOpen() ? p.speaker + " " + version() + " " + p.content : undefined}
-      accessibilityActions={canOpen() ? [{ name: "actions", label: "消息操作" }] : undefined}
-      onAccessibilityAction={e => { if (e.actionName === "actions") open(); }}
-      activeStyle={canOpen() ? { opacity: 0.85 } : undefined}
-      style={{ alignSelf: p.user ? "flex-end" : "stretch", maxWidth: "100%", paddingHorizontal: 16,
-      paddingVertical: p.mobile ? 8 : 16, borderWidth: p.user ? 0 : 1, borderColor: C.line, borderRadius: 16,
-      borderTopLeftRadius: p.user ? 16 : 4, borderTopRightRadius: p.user ? 4 : 16,
-      backgroundColor: p.user ? C.ink : C.subtle }}>
-      <Text style={{ color: p.user ? C.paper : C.ink, fontSize: 14, lineHeight: 24 }}>{p.content}</Text>
-    </View>
-    {!p.mobile && p.saved?.role === "assistant" && <CopyMessage ui={p.ui} content={p.content} />}
+    {p.saved && p.menu ? p.menu(p.saved, p.index!, bubble) : bubble}
+    {p.saved && p.tools?.(p.saved, p.index!)}
   </View>;
 }
 
-export function Transcript(p: ChatProps) {
+export function Transcript(p: TranscriptProps) {
   const ui = p.ui;
   const speaker = () => ui.chat().cardSnapshots.find(card => card.category === "角色卡")?.name ?? "助手";
   const gap = p.mobile ? 16 : 24;
@@ -118,10 +110,10 @@ export function Transcript(p: ChatProps) {
     <List testID="消息列表" ref={ui.setList} each={rows()} keyExtractor={m => m ? "saved:" + m.id : "pending"}
       style={{ flex: 1 }} contentStyle={{ padding: gap, gap }} estimatedItemSize={120} initialScrollAtEnd
       maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 64 }}>
-      {message => <View style={{ gap }}>
+      {(message, index) => <View style={{ gap }}>
         {message() ? <Message ui={ui} mobile={p.mobile} user={message()?.role === "user"}
           speaker={message()?.role === "user" ? "我" : speaker()} content={message()?.content ?? ""} createdAt={message()?.createdAt}
-          saved={message() ?? undefined} /> :
+          saved={message() ?? undefined} index={index()} tools={p.tools} menu={p.menu} /> :
           <View style={{ gap }}>
             <Message ui={ui} mobile={p.mobile} user speaker="我" content={ui.inPlace()?.text ?? ui.draft()} />
             <Message ui={ui} mobile={p.mobile} speaker={speaker()} content={ui.partial() || "正在回复…"} />
@@ -144,7 +136,7 @@ export function Composer(p: ChatProps & { tools: JSX.Element; model: JSX.Element
         <Text style={label}>取消压缩</Text>
       </Button>}
     </View>}
-    {!!ui.error() && <Text role="status" style={{ ...body, color: "#a33126" }}>{ui.error()}</Text>}
+    {!!ui.error() && !ui.action() && <Text role="status" style={{ ...body, color: "#a33126" }}>{ui.error()}</Text>}
     <View testID="聊天输入框" style={{ ...box, gap: 4, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 16 }}
       focusWithinStyle={{ borderColor: C.ink }}>
       <Input accessibilityLabel="消息草稿" placeholder={p.mobile ? "输入消息..." : "输入你的行动或对话内容..."}
