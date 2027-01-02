@@ -4,6 +4,7 @@ param(
     [ValidateSet('All','Run','Check','Test','Windows','Android','Verify','Version')]
     [string]$Task = 'All',
     [switch]$Rehearsal,
+    [switch]$DesktopOnly,
     [ValidateSet('arm64-v8a','x86_64')]
     [string]$Abi = 'arm64-v8a',
     [switch]$Offline,
@@ -20,6 +21,7 @@ $work = Join-Path $build 'work'
 $source = Join-Path $root 'typescript'
 $tools = Join-Path $build 'tools'
 . "$root/scripts/version.ps1"
+if ($DesktopOnly -and $Task -ne 'Windows') { throw 'Only Windows accepts -DesktopOnly.' }
 if ($Headless -and $Task -ne 'Run') { throw 'Only Run accepts -Headless.' }
 if ($Task -ne 'Version' -and ($Set -or $Sync -or $WhatIf)) { throw 'Only Version accepts -Set, -Sync or -WhatIf.' }
 if ($Set -and $Sync) { throw 'Use either -Set or -Sync.' }
@@ -70,7 +72,8 @@ function Initialize-DewdropWork {
 
 function Build-DewdropWindows([bool]$trial) {
     $output = if ($trial) { "$build/output/rehearsal" } else { "$build/output" }
-    $apps = [ordered]@{desktop='App.tsx'; 'mobile-preview'='MobilePreview.tsx'}
+    $apps = [ordered]@{desktop='App.tsx'}
+    if (!$DesktopOnly) { $apps['mobile-preview'] = 'MobilePreview.tsx' }
     foreach ($name in $apps.Keys) {
         $id = $manifest.id
         if ($name -eq 'mobile-preview') { $id += '.mobilepreview' }

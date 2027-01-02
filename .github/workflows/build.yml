@@ -1,0 +1,83 @@
+name: 编译 PC 和安卓（未签名）
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: dewdrop-windows-x64
+            runner: windows-2025
+            archive: nsh-windows-x86_64.zip
+            sha256: d2301b25c0356f74ff3fdbcf738a527f0eaec168ede43b5263639e7460073430
+            output: build/output/desktop/
+          - name: dewdrop-android-arm64-unsigned
+            runner: ubuntu-24.04
+            archive: nsh-linux-x86_64.tar.gz
+            sha256: 51bfac1ad4a0cda659142aa786fb90de2f141ef26c8c93571348c13a9a693cb0
+            output: build/output/android/dewdrop-arm64-v8a.apk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NSH 0.12.0
+        shell: pwsh
+        run: |
+          $archive = '${{ matrix.archive }}'
+          Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/v0.12.0/$archive" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '${{ matrix.sha256 }}') { throw 'NSH checksum mismatch' }
+          $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP/nsh"
+          tar -xf $archive -C $dir.FullName
+          if ($LASTEXITCODE) { throw 'NSH extraction failed' }
+          $binary = if ($IsWindows) { 'nsh.exe' } else { 'nsh' }
+          $cli = Get-ChildItem $dir.FullName -Recurse -File -Filter $binary | Select-Object -First 1
+          if (!$cli) { throw 'NSH CLI missing' }
+          $cli.DirectoryName >> $env:GITHUB_PATH
+          rustup default stable
+      - name: Build Windows desktop only
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./build.ps1 Windows -DesktopOnly
+          if (Test-Path build/stage/mobile-preview) { throw 'Unexpected mobile preview' }
+          if ((Get-AuthenticodeSignature build/output/desktop/dewdrop.exe).Status -ne 'NotSigned') { throw 'Expected unsigned EXE' }
+      - name: Build unsigned Android ARM64 APK
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          sdk="$RUNNER_TEMP/unsigned-sdk"
+          tools="$sdk/build-tools/36.0.0"
+          mkdir -p "$sdk/build-tools"
+          ln -s "$ANDROID_HOME/platforms" "$sdk/platforms"
+          cp -r "$ANDROID_HOME/build-tools/36.0.0" "$tools"
+          # NSH 0.12 always invokes apksigner after zipalign. Record the aligned
+          # APK's digest instead, in a private SDK copy, and require identical output.
+          cat > "$tools/apksigner" <<'EOF'
+          #!/bin/bash
+          set -eu
+          [[ $1 == sign && ${!#} == */aligned.apk ]]
+          sha256sum "${!#}" | cut -d' ' -f1 > "$RUNNER_TEMP/aligned.sha256"
+          EOF
+          chmod +x "$tools/apksigner"
+          ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" pwsh -File ./build.ps1 Android -Abi arm64-v8a
+          apk='${{ matrix.output }}'
+          echo "$(cat "$RUNNER_TEMP/aligned.sha256")  $apk" | sha256sum -c -
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          test "$(unzip -Z1 "$apk" | awk -F/ '$1=="lib" {print $2}' | sort -u)" = arm64-v8a
+          if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"; then
+            echo 'Unexpected signed APK' >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
