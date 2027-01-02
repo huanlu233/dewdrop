@@ -3,6 +3,7 @@ import { ContextPanel } from "./ContextPanel";
 import { Button, Dialog, Input } from "nsh/base";
 import { box, caption, label, title } from "./ChatFields";
 import type { ConversationUI } from "./conversation";
+import type { ConversationMessage } from "../storage";
 import { Icon } from "../Icon";
 import { C, row, center, focus, body, mono } from "../theme";
 
@@ -46,7 +47,7 @@ export function ConversationTitle(p: ChatProps) {
   </View>;
 }
 
-function timeLabel(value: string) {
+export function timeLabel(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "" : [date.getHours(), date.getMinutes()].map(n => String(n).padStart(2, "0")).join(":");
 }
@@ -73,21 +74,35 @@ function CopyMessage(p: ChatProps & { content: string }) {
   </Button>;
 }
 
-function Message(p: ChatProps & { user?: boolean; content: string; speaker: string; createdAt?: string; copy?: boolean }) {
+function Message(p: ChatProps & { user?: boolean; content: string; speaker: string; createdAt?: string; saved?: ConversationMessage }) {
+  const canOpen = () => !!p.mobile && !!p.saved;
+  const version = () => p.saved?.versions ? p.saved.version + "/" + p.saved.versions : "";
+  function open() {
+    if (canOpen() && !p.ui.cleared() && !p.ui.changing()) {
+      if (p.ui.retry()?.targetMessageId !== p.saved!.id) p.ui.error.set("");
+      p.ui.action.set(p.saved!.id);
+    }
+  }
   return <View style={{ alignSelf: p.user ? "flex-end" : "flex-start",
     maxWidth: p.mobile ? (p.user ? "85%" : "92%") : (p.user ? "78%" : "82%"), gap: 4 }}>
     <View style={{ ...row, justifyContent: p.user ? "flex-end" : "flex-start", gap: 8, paddingHorizontal: 4 }}>
       {!p.user && <Text style={{ ...label, ...single }}>{p.speaker}</Text>}
       {!!p.createdAt && <Text style={mono}>{timeLabel(p.createdAt)}</Text>}
+      {p.mobile && !!version() && <Text style={mono}>{version()}</Text>}
       {p.user && <Text style={label}>{p.speaker}</Text>}
     </View>
-    <View style={{ alignSelf: p.user ? "flex-end" : "stretch", maxWidth: "100%", paddingHorizontal: 16,
+    <View testID={canOpen() ? "消息 " + p.saved!.id : undefined} onLongPress={canOpen() ? open : undefined}
+      accessible={canOpen() ? true : undefined} accessibilityLabel={canOpen() ? p.speaker + " " + version() + " " + p.content : undefined}
+      accessibilityActions={canOpen() ? [{ name: "actions", label: "消息操作" }] : undefined}
+      onAccessibilityAction={e => { if (e.actionName === "actions") open(); }}
+      activeStyle={canOpen() ? { opacity: 0.85 } : undefined}
+      style={{ alignSelf: p.user ? "flex-end" : "stretch", maxWidth: "100%", paddingHorizontal: 16,
       paddingVertical: p.mobile ? 8 : 16, borderWidth: p.user ? 0 : 1, borderColor: C.line, borderRadius: 16,
       borderTopLeftRadius: p.user ? 16 : 4, borderTopRightRadius: p.user ? 4 : 16,
       backgroundColor: p.user ? C.ink : C.subtle }}>
       <Text style={{ color: p.user ? C.paper : C.ink, fontSize: 14, lineHeight: 24 }}>{p.content}</Text>
     </View>
-    {p.copy && <CopyMessage ui={p.ui} content={p.content} mobile={p.mobile} />}
+    {!p.mobile && p.saved?.role === "assistant" && <CopyMessage ui={p.ui} content={p.content} />}
   </View>;
 }
 
@@ -97,17 +112,18 @@ export function Transcript(p: ChatProps) {
   const gap = p.mobile ? 16 : 24;
   // Keep the pending pair in the list even when there are no saved rows yet.
   // The row observes streamed text directly, so new tokens do not rebuild the list.
-  const rows = () => ui.sending() ? [...ui.chat().messages, null] : ui.chat().messages;
+  const rows = () => ui.inPlace() ? [...ui.inPlace()!.prefix, null] :
+    ui.sending() && !ui.replacing() ? [...ui.chat().messages, null] : ui.chat().messages;
   return <View testID="消息内容" style={{ flex: 1, minHeight: 0, width: "100%", alignSelf: "center", maxWidth: p.mobile ? "100%" : 896 }}>
-    <List testID="消息列表" each={rows()} keyExtractor={m => m ? "saved:" + m.id : "pending"}
+    <List testID="消息列表" ref={ui.setList} each={rows()} keyExtractor={m => m ? "saved:" + m.id : "pending"}
       style={{ flex: 1 }} contentStyle={{ padding: gap, gap }} estimatedItemSize={120} initialScrollAtEnd
       maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 64 }}>
-      {(message, index) => <View style={{ gap }}>
+      {message => <View style={{ gap }}>
         {message() ? <Message ui={ui} mobile={p.mobile} user={message()?.role === "user"}
           speaker={message()?.role === "user" ? "我" : speaker()} content={message()?.content ?? ""} createdAt={message()?.createdAt}
-          copy={message()?.role === "assistant" && (!p.mobile || index() === ui.chat().messages.length - 1)} /> :
+          saved={message() ?? undefined} /> :
           <View style={{ gap }}>
-            <Message ui={ui} mobile={p.mobile} user speaker="我" content={ui.draft()} />
+            <Message ui={ui} mobile={p.mobile} user speaker="我" content={ui.inPlace()?.text ?? ui.draft()} />
             <Message ui={ui} mobile={p.mobile} speaker={speaker()} content={ui.partial() || "正在回复…"} />
           </View>}
       </View>}
@@ -141,7 +157,7 @@ export function Composer(p: ChatProps & { tools: JSX.Element; model: JSX.Element
         <ContextPanel ui={ui} mobile={p.mobile} />
         <View style={{ flex: 1, minWidth: 0, alignItems: "flex-end" }}>{p.model}</View>
         <Button accessibilityLabel={ui.sending() ? "停止" : "发送消息"} onPress={ui.sending() ? ui.stop : ui.send}
-          disabled={!ui.sending() && (!ui.draft().trim() || ui.changing() || ui.cleared())}
+          disabled={ui.committing() || (!ui.sending() && (!ui.draft().trim() || ui.changing() || ui.cleared()))}
           style={{ ...center, width: 32, height: 32, borderRadius: 12, backgroundColor: C.ink }}
           hoverStyle={{ opacity: 0.9 }} focusVisibleStyle={focus}>
           <Icon name={ui.sending() ? "stop" : "send"} size={18} color={C.paper} />

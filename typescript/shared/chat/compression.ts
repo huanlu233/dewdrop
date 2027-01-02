@@ -1,4 +1,5 @@
 import type { ChatCompletionMessage, ModelLimits } from "../modelApi";
+import { isPair } from "./branches";
 import { composePrompt, joinPrompt, type PromptCard } from "../repository/cardText";
 import type { ChatPreferences, StoredConversation, ConversationSummary } from "../storage";
 
@@ -41,7 +42,7 @@ export function effectiveContext(chat: StoredConversation, pending?: string): Co
   for (let i = 0; i < chat.messages.length; i++) {
     const first = chat.messages[i];
     const last = chat.messages[i + 1];
-    if (first.role !== "user" || last?.role !== "assistant" || !first.content.trim() || !last.content.trim()) {
+    if (!isPair(first, last)) {
       history += cost(first);
       messages.push({ role: first.role, content: first.content });
       continue;

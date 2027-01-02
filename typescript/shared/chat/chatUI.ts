@@ -29,8 +29,8 @@ export function createChatUI(onOpen: (chat: StoredConversation) => void) {
   }
   void refresh();
   // A background task may finish while the user is back on the recent chats page.
-  cleanup(onSummariesChanged((id, summaries) => {
-    chats.set(chats().map(chat => chat.id === id ? { ...chat, summaries } : chat));
+  cleanup(onSummariesChanged((id, summaries, branchId) => {
+    chats.set(chats().map(chat => chat.id === id && (chat.branchId ?? 1) === branchId ? { ...chat, summaries } : chat));
   }));
   cleanup(onConversationsCleared(() => {
     revision++;

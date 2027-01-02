@@ -1,6 +1,7 @@
-import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Clipboard, computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
-import { type ConversationSummary } from "../storage";
+import { summaryHistory, type ConversationSummary } from "../storage";
+import type { SummaryBackup } from "../persistence/types";
 import { body, C, center, focus, mono, row } from "../theme";
 import { Icon } from "../Icon";
 import { box, caption, label, title } from "./ChatFields";
@@ -29,7 +30,14 @@ function Stat(p: { name: string; value?: number }) {
 
 export function ContextPanel(p: ChatProps) {
   const ui = p.ui;
-  const page = signal<"closed" | "usage" | "cards" | "manual" | "list" | "edit">("closed");
+  const page = signal<"closed" | "usage" | "cards" | "manual" | "list" | "edit" | "history">("closed");
+  const backups = signal<SummaryBackup[]>([]);
+  async function history() {
+    busy.set(true);
+    try { backups.set(await summaryHistory(ui.chat())); page.set("history"); }
+    catch { error.set("无法读取失效摘要"); }
+    finally { busy.set(false); }
+  }
   const selected = signal<ConversationSummary | undefined>(undefined);
   const content = signal("");
   const count = signal("");
@@ -70,7 +78,7 @@ export function ContextPanel(p: ChatProps) {
     if (busy()) return;
     error.set("");
     if (page() === "usage") close();
-    else page.set(page() === "edit" ? "list" : "usage");
+    else page.set(page() === "edit" || page() === "history" ? "list" : "usage");
   }
   function manual() {
     count.set(String(Math.min(ui.preferences()?.compressionTurns ?? 50, Math.max(1, turns() - 1))));
@@ -110,7 +118,7 @@ export function ContextPanel(p: ChatProps) {
         top: (windowSize().height - height()) / 2, left: (windowSize().width - width()) / 2 }}>
       <View style={{ ...row, justifyContent: "space-between" }}>
         <Text role="header" style={title}>{page() === "manual" ? "手动压缩" : page() === "edit" ? "编辑摘要" :
-          page() === "list" ? "对话摘要" : page() === "cards" ? "卡片发送预览" : "上下文用量"}</Text>
+          page() === "history" ? "失效摘要" : page() === "list" ? "对话摘要" : page() === "cards" ? "卡片发送预览" : "上下文用量"}</Text>
         <Action text={page() === "usage" ? "关闭详情" : "返回上页"} press={back} disabled={busy()} />
       </View>
       {page() === "usage" && <Scroll style={{ flex: 1 }}>
@@ -156,6 +164,7 @@ export function ContextPanel(p: ChatProps) {
       {page() === "list" && <Scroll style={{ flex: 1 }}>
         <View style={{ gap: 10 }}>
           <Text style={body}>{ui.chat().summaries.length ? "选择摘要可修改后续请求使用的内容。聊天原文始终保留。" : "还没有生成摘要。"}</Text>
+          <Action text="查看失效摘要" press={history} disabled={busy()} />
           {ui.chat().summaries.map(s => <Button accessibilityLabel={range(s)} focusVisibleStyle={focus}
             style={{ ...box, padding: 12, gap: 6 }} hoverStyle={{ backgroundColor: C.hover }}
             onPress={() => { selected.set(s); content.set(s.content); page.set("edit"); }}>
@@ -163,6 +172,16 @@ export function ContextPanel(p: ChatProps) {
             <Text style={{ ...body, numberOfLines: 3, textOverflow: "ellipsis" }}>{s.content}</Text>
           </Button>)}
         </View>
+      </Scroll>}
+      {page() === "history" && <Scroll style={{ flex: 1 }} contentStyle={{ gap: 12 }}>
+        <Text style={muted}>{backups().length ? "以下备份不会发送给模型。可复制后手动整理。" : "本分支暂无失效摘要。"}</Text>
+        {backups().map(s => <View style={{ ...box, padding: 12, gap: 8 }}>
+          <Text style={label}>{range(s)}</Text><Text style={muted}>{s.savedAt}</Text><Text style={body}>{s.content}</Text>
+          <Action text="复制摘要" press={async () => {
+            try { error.set(await Clipboard.writeText(s.content) === "failed" ? "复制失败" : "已复制内容"); }
+            catch { error.set("复制失败"); }
+          }} />
+        </View>)}
       </Scroll>}
       {page() === "edit" && selected() && <View style={{ flex: 1, gap: 10 }}>
         <Text style={label}>{range(selected()!)}</Text>

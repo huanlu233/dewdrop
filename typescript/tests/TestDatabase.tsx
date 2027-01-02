@@ -10,6 +10,26 @@ export function mountTest(Home: Component, gated = false) {
   void Storage.setItem("test.scope", scope);
   const db = database(scope);
   if (host.params.failWrite) db.write = async () => { throw new Error("quota exceeded"); };
+  if (host.params.failFork) {
+    const write = db.write;
+    db.write = ops => write(ops.some(([name]) => name === "fork") ? [...ops, ["activate", ["missing", 0]]] : ops);
+  }
+  if (host.params.failAfterFork) {
+    const { read, write } = db;
+    let remaining = 0;
+    db.write = async ops => {
+      const result = await write(ops);
+      if (ops.some(([name]) => name === "fork")) remaining = Number(host.params.failAfterFork);
+      return result;
+    };
+    db.read = (ops, staged) => {
+      if (remaining && ops.some(([name]) => name === "chats")) {
+        remaining--;
+        return Promise.reject(new Error("模拟提交后读取失败"));
+      }
+      return read(ops, staged);
+    };
+  }
   if (host.params.failClear) db.clear = async () => { throw new Error("写入失败"); };
 
   // The headless driver can inspect committed rows without access to the application directory.

@@ -16,10 +16,16 @@ function ActiveChat(p: { chat: StoredConversation }) {
     <Text>{ui.cleared() ? "已清空" : ui.changing() ? "载入中" : ui.stream() ? "流式" : "完整"}</Text>
     <Text>{"列表数量" + list.visible().length}</Text>
     <Text>{ui.error() || ui.partial() || ui.chat().messages.at(-1)?.content || ""}</Text>
-    <Button accessibilityLabel="切换模式" onPress={ui.toggleStream}><Text>切换模式</Text></Button>
+    <Button accessibilityLabel="切换模式" disabled={ui.sending() || ui.changing() || ui.cleared()}
+      onPress={ui.toggleStream}><Text>切换模式</Text></Button>
     <Button accessibilityLabel="发送测试消息" onPress={() => { ui.changeDraft("问题"); void ui.send(); }}>
       <Text>发送测试消息</Text>
     </Button>
+    <Button accessibilityLabel="连续提交重生成" onPress={() => {
+      const request = { mode: "regenerate" as const, targetMessageId: ui.chat().messages.at(-1)!.id };
+      void ui.generate(request);
+      void ui.generate(request);
+    }}><Text>连续提交重生成</Text></Button>
   </View>;
 }
 

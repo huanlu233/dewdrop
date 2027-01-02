@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { decodeSource } from "../shared/persistence/migration";
 
 for (const [action, label] of [["sqlite", "SQLite 业务契约"],
+  ["branches", "三十轮回到第十二轮、嵌套版本、重启、修订和摘要隔离"],
   ["queue", "迁移拒绝来源变化和数量差异，切换期间排队的操作只写新库"],
   ["migrate", "临时库回读校验、中断重试、显式恢复和清空"], ["rollback", "原生桥第二条消息失败整轮回滚"]]) {
   test(label, async () => {

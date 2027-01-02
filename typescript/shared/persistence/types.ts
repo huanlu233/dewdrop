@@ -13,6 +13,8 @@ export type StoredCard = {
 };
 
 export type ConversationMessage = {
+  version?: number;
+  versions?: number;
   id: string;
   role: ConversationRole;
   content: string;
@@ -39,6 +41,8 @@ export type StoredCardSnapshot = {
 };
 
 export type StoredConversation = {
+  branchId?: number;
+  revision?: number;
   id: string;
   title: string;
   titleMode: "automatic" | "manual";
@@ -101,10 +105,17 @@ export type DataSet = {
 };
 
 export type ChatChange =
+  | { kind: "switch"; branchId: number }
+  | { kind: "edit"; messageId: string; content: string; turn: number }
+  | { kind: "fork"; branchId: number; index: number; turn: number; source: string; messages: ConversationMessage[] }
   | { kind: "draft"; draft: string }
   | { kind: "binding"; modelProfileId: string | null; modelId: string | null }
   | { kind: "rename"; title: string }
   | { kind: "turn"; messages: [ConversationMessage, ConversationMessage]; title: string };
+
+export type Branch = { branchId: number; forkTurn: number; turns: number; preview: string };
+export type Version = Branch & { id: string; source: string; createdAt: string };
+export type SummaryBackup = Pick<ConversationSummary, "firstTurn" | "lastTurn" | "content"> & { savedAt: string };
 
 export interface Persistence {
   listCards(): Promise<StoredCard[]>;
@@ -115,9 +126,12 @@ export interface Persistence {
   getChat(id: string): Promise<StoredConversation | undefined>;
   insertChat(chat: StoredConversation): Promise<void>;
   changeChat(before: StoredConversation, change: ChatChange, time: string): Promise<void>;
-  saveDraft(id: string, draft: string, time: string): Promise<void>;
-  appendSummary(id: string, summary: ConversationSummary): Promise<void>;
-  editSummary(id: string, before: ConversationSummary, content: string): Promise<void>;
+  branches(id: string): Promise<Branch[]>;
+  versions(id: string, messageId: string): Promise<Version[]>;
+  history(id: string, branchId: number): Promise<SummaryBackup[]>;
+  saveDraft(id: string, draft: string, time: string, branchId?: number): Promise<void>;
+  appendSummary(chat: StoredConversation, summary: ConversationSummary): Promise<void>;
+  editSummary(chat: StoredConversation, before: ConversationSummary, content: string): Promise<void>;
   removeChats(ids: string[]): Promise<number>;
   archive(ids: string[], archived: boolean): Promise<number>;
   clearChats(): Promise<number>;
@@ -129,7 +143,7 @@ export interface Persistence {
   finishWelcome(): Promise<void>;
 }
 
-export function changedChat(chat: StoredConversation, change: ChatChange, updatedAt: string): StoredConversation {
+export function changedChat(chat: StoredConversation, change: Exclude<ChatChange, { kind: "switch" | "edit" | "fork" }>, updatedAt: string): StoredConversation {
   switch (change.kind) {
     case "draft": return { ...chat, draft: change.draft, updatedAt };
     case "binding": return { ...chat, modelProfileId: change.modelProfileId, modelId: change.modelId, updatedAt };

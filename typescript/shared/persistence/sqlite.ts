@@ -1,5 +1,5 @@
 import { DewdropDatabase } from "dewdrop-storage";
-import type { ChatChange, ChatPreferences, ConversationMessage, ConversationSummary, DataSet, ModelData, PersistedProvider,
+import type { Branch, Version, SummaryBackup, ChatChange, ChatPreferences, ConversationMessage, ConversationSummary, DataSet, ModelData, PersistedProvider,
   PersistedSecret, Persistence, StoredCard, StoredCardSnapshot, StoredConversation } from "./types";
 
 type Operation = [string, (string | number | boolean | null | undefined)[]];
@@ -61,13 +61,30 @@ function chatOps(c: StoredConversation): Operation[] {
   return ops;
 }
 
-function draftOps(id: string, draft: string, time: string): Operation[] {
-  return [draft ? ["draft", [id, draft]] : ["removeDraft", [id]], ["touch", [time, id]]];
+function draftOps(id: string, draft: string, time: string, branchId?: number): Operation[] {
+  return [branchId ? ["branchDraft", [id, draft, branchId]] : ["draft", [id, draft]], ["touch", [time, id]]];
+}
+
+function guard(c: StoredConversation): Operation {
+  return ["guard", [c.id, c.branchId ?? 1, c.revision ?? 0, c.messages.at(-1)?.id, c.modelProfileId, c.modelId]];
 }
 
 function changeOps(chat: StoredConversation, change: ChatChange, time: string): Operation[] {
   const id = chat.id;
+  const activate = (branchId: number): Operation[] => [["deactivate", [id, chat.branchId ?? 1]],
+    ["activate", [id, branchId]], ["touch", [time, id]]];
   switch (change.kind) {
+    case "edit": return [["editMessage", [id, change.messageId, change.content, time]],
+      ["backupSummaries", [id, change.turn, time]], ["invalidate", [id, change.turn]],
+      ["revise", [id]], ["touch", [time, id]]];
+    case "switch": return activate(change.branchId);
+    case "fork": {
+      const { branchId, index, turn, source } = change;
+      const target = chat.messages[index].id;
+      return [["fork", [id, branchId, turn, target, time]], ["inheritEdits", [id, branchId, target]],
+        ["inheritSummaries", [id, branchId, turn]], ...activate(branchId),
+        ...change.messages.map<Operation>((m, i) => ["node", [id, index + i, m.id, m.role, m.content, time, source]])];
+    }
     case "draft": return draftOps(id, change.draft, time);
     case "binding": return [["binding", [change.modelProfileId, change.modelId, time, id]]];
     case "rename": return [["title", [change.title, "manual", time, id]]];
@@ -127,10 +144,10 @@ export function sqlitePersistence(db: Database, clearSources: () => Promise<void
       if (!chat || position !== chat.cardSnapshots.length) throw new Error("对话快照顺序无效");
       chat.cardSnapshots.push(contentFormat ? { ...snapshot, contentFormat } : snapshot);
     }
-    for (const { conversationId, sequence, ...message } of messages) {
+    for (const { conversationId, sequence, version, versions, ...message } of messages) {
       const chat = result.get(conversationId);
       if (!chat || sequence !== chat.messages.length) throw new Error("对话消息顺序无效");
-      chat.messages.push(message);
+      chat.messages.push(versions && versions > 1 ? { ...message, version, versions } : message);
     }
     for (const { conversationId, ...summary } of summaries) {
       const chat = result.get(conversationId);
@@ -148,17 +165,20 @@ export function sqlitePersistence(db: Database, clearSources: () => Promise<void
     listChats: () => chats(null),
     getChat: async id => (await chats(id))[0],
     async insertChat(chat) { await write(chatOps(chat)); },
-    async changeChat(chat, change, time) { await write(changeOps(chat, change, time)); },
-    async saveDraft(id, draft, time) {
-      if (!await write(draftOps(id, draft, time))) throw new Error("找不到此对话");
+    branches: async id => (await read<[Branch[]]>([["branches", [id]]]))[0],
+    versions: async (id, message) => (await read<[Version[]]>([["versions", [id, message]]]))[0],
+    history: async (id, branch) => (await read<[SummaryBackup[]]>([["history", [id, branch]]]))[0],
+    async changeChat(chat, change, time) { await write([guard(chat), ...changeOps(chat, change, time)]); },
+    async saveDraft(id, draft, time, branchId) {
+      if (!await write(draftOps(id, draft, time, branchId))) throw new Error("找不到此对话");
     },
-    async appendSummary(id, s) {
-      const count = await write([["summary", [id, s.firstTurn, s.lastTurn, s.firstMessageId, s.lastMessageId, s.content]]]);
-      if (count !== 1) throw new Error("摘要目标已变更，已保留原文");
+    async appendSummary(chat, s) {
+      const count = await write([guard(chat), ["summary", [chat.id, s.firstTurn, s.lastTurn, s.firstMessageId, s.lastMessageId, s.content]]]);
+      if (count !== 2) throw new Error("摘要目标已变更，已保留原文");
     },
-    async editSummary(id, s, content) {
-      const count = await write([["editSummary", [content, id, s.firstTurn, s.lastTurn, s.firstMessageId, s.lastMessageId, s.content]]]);
-      if (count !== 1) throw new Error("摘要已变更，请重新打开后编辑");
+    async editSummary(chat, s, content) {
+      const count = await write([guard(chat), ["editSummary", [content, chat.id, s.firstTurn, s.lastTurn, s.firstMessageId, s.lastMessageId, s.content]]]);
+      if (count !== 2) throw new Error("摘要已变更，请重新打开后编辑");
     },
     removeChats: ids => write(ids.map(id => ["removeChat", [id]])),
     archive: (ids, archived) => write(ids.map(id => ["archive", [archived, id]])),

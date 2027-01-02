@@ -1,6 +1,7 @@
 import { View, Text, signal, safeArea, keyboardFrame, reduceMotion, windowSize, type ViewRef } from "nsh";
 import { Button, Sheet } from "nsh/base";
 import { MobileSettings } from "./MobileSettings";
+import { MessageSheet } from "./MessageSheet";
 import { conversationUI } from "../shared/chat/conversation";
 import { ConversationNotice, ConversationTitle, Composer, Transcript, type ChatProps } from "../shared/chat/ConversationParts";
 import { EffortTitle, EffortTrack, ModelButton, ModelOptions, ToolItems, ToolsButton } from "../shared/chat/ConversationControls";
@@ -93,6 +94,7 @@ export function MobileConversation(p: { chat: StoredConversation; onBack: () => 
           <ConversationTitle ui={ui} mobile />
         </View>
         <Transcript ui={ui} mobile />
+        {ui.action() && <MessageSheet ui={ui} />}
         <View testID="聊天底栏" style={{ borderTopWidth: 1, borderTopColor: C.line, paddingHorizontal: 16, paddingVertical: 8 }}>
           <Composer ui={ui} mobile tools={<MobileTools ui={ui} />}
             model={<MobileModels ui={ui} open={modelsOpen} settings={() => settings.set(true)} />} />

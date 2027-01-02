@@ -35,7 +35,7 @@ onCompressionInvalidated(id => {
 export function startCompression(chat: StoredConversation, provider: ModelProvider, plan: CompressionPlan, pending?: string,
   manual = false) {
   const previous = compressionState(chat.id);
-  const lastMessage = chat.messages.at(-1)!.id;
+  const lastMessage = JSON.stringify([chat.branchId, chat.revision, chat.modelProfileId, chat.modelId, chat.messages.at(-1)!.id]);
   if (previous?.controller || (!manual && previous?.lastMessage === lastMessage)) return false;
   const controller = new AbortController();
   const { target } = plan;

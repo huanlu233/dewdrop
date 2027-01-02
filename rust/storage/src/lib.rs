@@ -94,8 +94,37 @@ fn open(path: &Path, create: bool) -> Result<Connection> {
             .map_err(sql_error)?;
         }
         3 => {}
+        4 => return Ok(db),
         _ => return Err(INCOMPATIBLE),
     }
+    validate(&db)?;
+    let tx = db.unchecked_transaction().map_err(sql_error)?;
+    if !create
+        && !tx
+            .prepare("SELECT 1 FROM migration WHERE completed=1")
+            .map_err(sql_error)?
+            .exists([])
+            .map_err(sql_error)?
+    {
+        return Err(INCOMPATIBLE);
+    }
+    tx.execute_batch(include_str!("branches.sql"))
+        .map_err(sql_error)?;
+    if tx.prepare("SELECT 1 FROM messages WHERE depth>0 AND parentId IS NULL
+        UNION ALL SELECT 1 FROM summaries s JOIN messages u ON u.id=s.firstMessageId
+        JOIN messages a ON a.id=s.lastMessageId
+        WHERE u.role!='user' OR a.role!='assistant' OR u.turns+1!=s.firstTurn OR a.turns!=s.lastTurn
+        OR NOT EXISTS(SELECT 1 FROM messages r WHERE r.parentId=u.id AND r.turns=s.firstTurn)
+        OR NOT EXISTS(SELECT 1 FROM messages q WHERE q.id=a.parentId AND q.turns=s.lastTurn-1)
+        OR (s.firstTurn>1 AND NOT EXISTS(SELECT 1 FROM summaries p WHERE p.conversationId=s.conversationId AND p.lastTurn=s.firstTurn-1))
+        OR EXISTS(SELECT 1 FROM summaries p WHERE p.conversationId=s.conversationId AND p.firstTurn<s.firstTurn AND p.lastTurn>=s.firstTurn)")
+        .map_err(sql_error)?.exists([]).map_err(sql_error)? {
+        return Err(INCOMPATIBLE);
+    }
+    validate(&tx)?;
+    tx.pragma_update(None, "user_version", 4)
+        .map_err(sql_error)?;
+    tx.commit().map_err(sql_error)?;
     Ok(db)
 }
 
@@ -236,7 +265,7 @@ fn run(root: &Path, request: Request) -> Result<Value> {
             }
             // A crash after the atomic rename but before the external marker is recoverable.
             if !exists(&marker)? {
-                durable(&marker, b"sqlite-v3")?;
+                durable(&marker, b"sqlite-v4")?;
             }
             Ok(Value::Null)
         }
@@ -317,7 +346,7 @@ fn run(root: &Path, request: Request) -> Result<Value> {
                 }
             }
             fs::rename(&stage, &path).map_err(|_| IO_ERROR)?;
-            durable(&marker, b"sqlite-v3")?;
+            durable(&marker, b"sqlite-v4")?;
             Ok(Value::Null)
         }
         Request::Read { ops, staged } => {

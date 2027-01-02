@@ -2,6 +2,7 @@ import { expect, test, type StubResponse } from "nsh/test";
 import { assessContext, draftCost, editedInput, effectiveContext, quotesLaterText, smartCount, smartThreshold, unknownWindow } from "../shared/chat/compression";
 import { compressionDefaults, type StoredConversation } from "../shared/persistence/types";
 import { open, database } from "./sqliteDriver";
+import { replacement } from "../shared/chat/generation";
 
 const time = "2026-12-20T10:00:00.000Z";
 const prefs = { ...compressionDefaults, autoCompress: true, stream: true, autoTitle: true };
@@ -19,6 +20,38 @@ function history(count: number, length: number): StoredConversation {
       ({ category, order, name: category, content: category + "正文", id: "card" + order, sourceUpdatedAt: time })),
     messages };
 }
+
+test("GE01–03 重做仅使用分叉前的连续摘要和原文，指导参考独立计费且不进入压缩", () => {
+  const chat = history(30, 100);
+  chat.messages.unshift({ id: "intro", role: "assistant", content: "开场", createdAt: time });
+  chat.summaries = [0, 10, 20].map(i => ({ firstTurn: i + 1, lastTurn: i + 10,
+    firstMessageId: "u" + i, lastMessageId: "a" + (i + 9), content: "摘要【" + i + "】" }));
+  const targetMessageId = "a11";
+  const limits = { context: 65536, maxTokens: 200 };
+  const normal = replacement(chat, { mode: "regenerate", targetMessageId }, limits, prefs);
+  expect(normal.messages.slice(1).map(m => m.content)).toEqual(["开场", "提问【10】", chat.messages[22].content, "提问【11】"]);
+  expect(normal.messages[0].content.includes("摘要【0】")).toBe(true);
+  expect(normal.messages[0].content.includes("摘要【10】")).toBe(false);
+  expect(normal.messages).toEqual(replacement(chat, { mode: "resend", targetMessageId: "u11" }, limits, prefs).messages);
+  expect(replacement(chat, { mode: "edit-resend", targetMessageId: "u11", text: "改写" }, limits, prefs).messages.at(-1)?.content).toBe("改写");
+  const guidance = "只在这次使用";
+  const guided = (referenceOriginal: boolean, context = 65536) => replacement(chat,
+    { mode: "guided", targetMessageId, guidance, referenceOriginal }, { ...limits, context }, prefs);
+  const without = guided(false);
+  expect(without.messages.at(-1)?.content.includes(guidance)).toBe(true);
+  expect(without.messages.at(-1)?.content.includes("回答【11】")).toBe(false);
+  expect(guided(true).messages.at(-1)?.content.includes("回答【11】")).toBe(true);
+  expect(guided(true).input > without.input && without.input > normal.input).toBe(true);
+  chat.messages[24].content = "长".repeat(3000);
+  let reason = "";
+  try { guided(true, 1500); } catch (e) { reason = String(e); }
+  expect(reason.includes("关闭参考原回答")).toBe(true);
+  expect(guided(false, 1500).messages).toEqual(without.messages);
+  const saved = { ...chat, summaries: chat.summaries.slice(0, 1) };
+  const plan = assessContext(effectiveContext(saved, "继续"), limits, prefs, 2).plan!;
+  expect(JSON.stringify(plan.messages).includes(guidance)).toBe(false);
+  expect(JSON.stringify(effectiveContext(saved, "继续").messages).includes(guidance)).toBe(false);
+});
 
 test("智能触发按最近十轮估算，按净释放目标选取完整轮次并保留最近一轮", () => {
   const threshold = (size: number) => smartThreshold(1_000_000, 40_000, 2500, 10_000,
@@ -240,11 +273,15 @@ test("千轮对话打开在末尾，可翻阅开头再回到末尾并完整发�
   await app.waitFor("提问【0】");
   await app.wheel("消息列表", { y: 1000000 });
   await app.waitFor("提问【999】");
+  await app.clear("消息草稿");
   await app.type("消息草稿", "追问");
   await app.press("发送消息");
   await app.waitFor("继续调查");
+  await app.waitFor("发送消息");
   expect(JSON.parse(app.requests()[0].body!).messages).toHaveLength(2002);
-  expect((await database(app)).conversations[0].messages).toHaveLength(2002);
+  const saved = (await database(app)).conversations[0];
+  expect(saved.messages).toHaveLength(2002);
+  expect(saved.messages.slice(-2).map(m => m.content)).toEqual(["追问", "继续调查"]);
 });
 
 async function launch(summary: StubResponse, restart?: Awaited<ReturnType<typeof open>>) {

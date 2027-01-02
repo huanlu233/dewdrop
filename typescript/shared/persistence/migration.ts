@@ -62,7 +62,7 @@ export async function decodeSource(raw: string): Promise<DataSet> {
   const models = parseModels(values.get(modelKeys.config) ?? null, values.get(modelKeys.secrets) ?? null,
     values.get(modelKeys.key) ?? null);
   await verifyCredentials(models);
-  return { cards, conversations: conversations.map(c => ({ ...c, archived: !!c.archived })), models,
+  return { cards, conversations: conversations.map(c => ({ ...c, archived: !!c.archived, branchId: 1, revision: 0 })), models,
     preferences: { stream: prefs.stream ?? true, autoTitle: prefs.autoTitle ?? true, ...compressionDefaults },
     welcomed: welcome === "done" };
 }
@@ -79,7 +79,7 @@ async function verify(db: Database, expected: DataSet, staged: Persistence) {
   const counts = {
     cards: cards.length, conversations: conversations.length,
     messages: conversations.reduce((n, c) => n + c.messages.length, 0),
-    summaries: 0,
+    summaries: 0, branches: conversations.length, edits: 0, history: 0,
     snapshots: conversations.reduce((n, c) => n + c.cardSnapshots.length, 0),
     drafts: conversations.filter(c => c.draft).length, providers: providers.length,
     models: providers.reduce((n, p) => n + p.modelIds.length, 0),

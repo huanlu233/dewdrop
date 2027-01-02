@@ -1,4 +1,5 @@
 import { serialized } from "./persistence/session";
+import { locate, redoTarget, samePath, type Redo } from "./chat/branches";
 import { cardText, composePrompt, joinPrompt, looksLikeXml } from "./repository/cardText";
 import { jsonFieldError, parseCardJson, validateCard, xmlInput } from "./repository/cards";
 import { copyConversation, id, invalidCardField, isCategory, now, validCard } from "./persistence/records";
@@ -12,9 +13,10 @@ export { cardCategories, type StoredCard, type StoredConversation, type StoredCa
 
 const clearListeners = new Set<() => void>();
 const compressionListeners = new Set<(id?: string) => void>();
-const summaryListeners = new Set<(id: string, summaries: ConversationSummary[]) => void>();
+type SummaryListener = (id: string, summaries: ConversationSummary[], branchId: number) => void;
+const summaryListeners = new Set<SummaryListener>();
 
-export function onSummariesChanged(listener: (id: string, summaries: ConversationSummary[]) => void) {
+export function onSummariesChanged(listener: SummaryListener) {
   summaryListeners.add(listener);
   return () => { summaryListeners.delete(listener); };
 }
@@ -127,7 +129,7 @@ export async function createConversation(input: ConversationCreation = {}): Prom
     const greeting = prepared.find(card => card.category === "角色卡")?.greeting;
     const title = input.title?.trim() || "世界";
     const conversation: StoredConversation = {
-      id: id("chat"), title, titleMode: input.title?.trim() ? "manual" : "automatic",
+      id: id("chat"), branchId: 1, revision: 0, title, titleMode: input.title?.trim() ? "manual" : "automatic",
       createdAt: timestamp, updatedAt: timestamp, modelProfileId: input.modelProfileId ?? null,
       modelId: input.modelId ?? null, officialSystemPrompt: input.officialSystemPrompt ?? "",
       cardSnapshots: snapshot, summaries: [], draft: "",
@@ -138,14 +140,30 @@ export async function createConversation(input: ConversationCreation = {}): Prom
   });
 }
 
+export class CommittedReadError extends Error {
+  constructor() { super("修改已保存，但无法刷新，请退出后重新打开对话"); }
+}
+
 function updateConversation(conversationId: string,
-  update: (chat: StoredConversation, db: Persistence) => ChatChange | Promise<ChatChange>): Promise<StoredConversation> {
+  update: (chat: StoredConversation, db: Persistence) => ChatChange | Promise<ChatChange>,
+  source?: StoredConversation, signal?: AbortSignal): Promise<StoredConversation> {
   return serialized(async db => {
     const chat = await db.getChat(conversationId);
     if (!chat) throw new Error("找不到此对话");
+    if (source && (!samePath(source, chat) || source.modelId !== chat.modelId || source.modelProfileId !== chat.modelProfileId)) {
+      throw new Error("对话或模型已变更，请重新打开");
+    }
     const change = await update(chat, db);
+    if (signal?.aborted) throw new Error("请求已取消");
+    if (change.kind === "switch" && change.branchId === chat.branchId) return chat;
     const time = now();
     await db.changeChat(chat, change, time);
+    if (change.kind === "fork" || change.kind === "switch" || change.kind === "edit") {
+      invalidateCompression(chat.id);
+      const saved = await db.getChat(chat.id).catch(() => db.getChat(chat.id)).catch(() => undefined);
+      if (!saved) throw new CommittedReadError();
+      return saved;
+    }
     if (change.kind === "binding") invalidateCompression(chat.id);
     return changedChat(chat, change, time);
   });
@@ -156,13 +174,44 @@ export function updateConversationDraft(conversationId: string, draft: string): 
 }
 
 // Typing only needs a write. Load the full conversation once at send time.
-export function saveTypingDraft(id: string, draft: string) {
-  return serialized(db => db.saveDraft(id, draft, now()));
+export function saveTypingDraft(id: string, draft: string, branchId?: number) {
+  return serialized(db => db.saveDraft(id, draft, now(), branchId));
+}
+
+export const listBranches = (id: string) => serialized(db => db.branches(id));
+export const listVersions = (id: string, message: string) => serialized(db => db.versions(id, message));
+export const summaryHistory = (chat: StoredConversation) => serialized(db => db.history(chat.id, chat.branchId ?? 1));
+
+export function switchBranch(chat: StoredConversation, branchId: number) {
+  return updateConversation(chat.id, () => ({ kind: "switch", branchId }), chat);
+}
+
+export function editMessage(chat: StoredConversation, messageId: string, content: string) {
+  return updateConversation(chat.id, current => {
+    const { message, target, greeting } = locate(current, messageId);
+    if (!target && !greeting) throw new Error("独立消息暂不支持编辑");
+    if (!content.trim() || content === message.content) throw new Error("请输入新的消息正文");
+    return { kind: "edit", messageId, content, turn: target?.turn ?? 0 };
+  }, chat);
+}
+
+export function completeRedo(chat: StoredConversation, request: Redo, answer: string, signal?: AbortSignal) {
+  return updateConversation(chat.id, async (current, db): Promise<ChatChange> => {
+    if (!answer.trim()) throw new Error("模型回复为空");
+    const { start, text, turn } = redoTarget(current, request);
+    const branchId = (await db.branches(chat.id)).reduce((n, b) => Math.max(n, b.branchId), 0) + 1;
+    const rewrite = request.mode === "edit-resend";
+    const createdAt = now();
+    return { kind: "fork", branchId, source: request.mode, turn, index: start + (rewrite ? 0 : 1), messages: [
+      ...(rewrite ? [{ id: id("message"), role: "user" as const, content: text, createdAt }] : []),
+      { id: id("message"), role: "assistant", content: answer, createdAt },
+    ] };
+  }, chat, signal);
 }
 
 export function updateConversationModel(conversationId: string, modelProfileId: string | null,
-  modelId: string | null): Promise<StoredConversation> {
-  return updateConversation(conversationId, () => ({ kind: "binding", modelProfileId, modelId }));
+  modelId: string | null, source?: StoredConversation): Promise<StoredConversation> {
+  return updateConversation(conversationId, () => ({ kind: "binding", modelProfileId, modelId }), source);
 }
 
 export function renameConversation(conversationId: string, title: string): Promise<StoredConversation> {
@@ -172,7 +221,7 @@ export function renameConversation(conversationId: string, title: string): Promi
 }
 
 export function completeConversationTurn(conversationId: string, userText: string, assistantText: string,
-  generatedTitle?: string): Promise<StoredConversation> {
+  generatedTitle?: string, source?: StoredConversation, signal?: AbortSignal): Promise<StoredConversation> {
   if (!userText.trim() || !assistantText.trim()) return Promise.reject(new Error("对话内容不能为空"));
   return updateConversation(conversationId, async (item, db): Promise<ChatChange> => {
     const timestamp = now();
@@ -183,7 +232,7 @@ export function completeConversationTurn(conversationId: string, userText: strin
       { id: id("message"), role: "user", content: userText, createdAt: timestamp },
       { id: id("message"), role: "assistant", content: assistantText, createdAt: timestamp },
     ] };
-  });
+  }, source, signal);
 }
 
 export async function deleteConversation(conversationId: string): Promise<boolean> {
@@ -197,7 +246,8 @@ export function saveConversationSummary(source: StoredConversation, summary: Con
   return serialized(async db => {
     const current = await db.getChat(source.id);
     if (!current || (!manual && !(await db.readPreferences()).autoCompress) || signal.aborted) return false;
-    if (current.modelProfileId !== source.modelProfileId || current.modelId !== source.modelId ||
+    if (current.branchId !== source.branchId || current.revision !== source.revision ||
+        current.modelProfileId !== source.modelProfileId || current.modelId !== source.modelId ||
         current.summaries.length !== source.summaries.length ||
         source.summaries.some((s, i) => s.content !== current.summaries[i].content) ||
         (current.summaries.at(-1)?.lastTurn ?? 0) + 1 !== summary.firstTurn ||
@@ -205,23 +255,24 @@ export function saveConversationSummary(source: StoredConversation, summary: Con
           const after = current.messages[i];
           return before.id !== after?.id || before.role !== after.role || before.content !== after.content;
         })) throw new Error("对话已变更，已保留原文");
-    await db.appendSummary(source.id, summary);
+    await db.appendSummary(current, summary);
     const summaries = [...current.summaries, summary];
-    for (const listener of summaryListeners) listener(source.id, summaries);
+    for (const listener of summaryListeners) listener(source.id, summaries, current.branchId ?? 1);
     return true;
   });
 }
 
-export function editConversationSummary(id: string, before: ConversationSummary, text: string) {
+export function editConversationSummary(id: string, before: ConversationSummary, text: string, source?: StoredConversation) {
   return serialized(async db => {
     const content = text.trim();
     if (!content) throw new Error("摘要不能为空");
     const current = await db.getChat(id);
     if (!current) throw new Error("找不到此对话");
-    await db.editSummary(id, before, content);
+    if (source && !samePath(current, source)) throw new Error("分支已变更，请重新打开");
+    await db.editSummary(current, before, content);
     invalidateCompression(id);
     const summaries = current.summaries.map(s => s.firstTurn === before.firstTurn ? { ...s, content } : s);
-    for (const listener of summaryListeners) listener(id, summaries);
+    for (const listener of summaryListeners) listener(id, summaries, current.branchId ?? 1);
   });
 }
 

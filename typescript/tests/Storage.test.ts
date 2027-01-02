@@ -217,14 +217,37 @@ test("关闭流式和自动标题后，实际请求使用完整响应，聊天�
   await app.waitFor("完整");
   await press(app, "发送测试消息");
   await app.waitFor("完整回复");
+  // JSON replies also deliver an onToken preview before the SQLite commit.
+  await app.waitUntil(() => app.enabled("切换模式"));
   expect(JSON.parse(app.requests()[0].body ?? "{}").stream).toBe(false);
-  expect((await database(app)).conversations[0].title).toBe("世界");
+  const chat = (await database(app)).conversations[0];
+  expect(chat.title).toBe("世界");
+  expect(chat.messages.map(m => m.content)).toEqual(["问题", "完整回复"]);
   await press(app, "切换模式");
   await app.waitFor("流式");
   const next = await restart(app);
   await press(next, "偏好读取");
   expect((await database(next)).preferences.stream).toBe(true);
   expect((await database(next)).preferences.autoTitle).toBe(false);
+});
+
+test("GE05 同一时刻连续提交重生成只调用一次，只建立一个新分支", async () => {
+  let n = 0;
+  const app = await open("./StorageHarness.tsx", { storage: { "dewdrop.models.config.v1": modelConfig },
+    network: { [endpoint]: () => ({ body: { choices: [{ message: { content: `回复${++n}` } }] } }) } });
+  await press(app, "进入新对话");
+  await app.waitFor("流式");
+  await press(app, "发送测试消息");
+  await app.waitFor("回复1");
+  await app.waitUntil(() => app.enabled("切换模式"));
+  await press(app, "连续提交重生成");
+  await app.waitFor("回复2");
+  await app.waitUntil(() => app.enabled("切换模式"));
+  const chat = (await database(app)).conversations[0];
+  expect(chat.branchId).toBe(2);
+  expect(chat.messages[1].versions).toBe(2);
+  expect(chat.messages.map(m => m.content)).toEqual(["问题", "回复2"]);
+  expect(app.requests()).toHaveLength(2);
 });
 
 test("SQLite 在未结束的流式请求中清空，取消请求、清除当前界面和列表，并拒绝后续发送", async () => {
